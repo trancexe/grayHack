@@ -1,0 +1,83 @@
+// ============================================================
+// scan.src - recon satu target (router / server)
+// Pakai : scan.src <ip>
+// Analogi Linux: nmap -sV <ip>  +  cat /proc/sys/kernel
+// ============================================================
+
+if params.len < 1 then exit("Pakai: scan.src <ip>")
+
+ip = params[0]
+if not is_valid_ip(ip) then exit("IP tidak valid: " + ip)
+
+// string kosong kalau null, biar concat aman
+fmt = function(v)
+	if v == null then return "-"
+	return str(v)
+end function
+
+// peta port -> nama service (RFC 1700 ringkas)
+svc = function(n)
+	table = {21: "ftp", 22: "ssh", 25: "smtp", 80: "http", 141: "sql", 1222: "rshell", 1542: "repository", 3306: "sql", 3307: "sql", 3308: "sql", 6667: "chat", 37777: "cctv"}
+	if table.hasIndex(n) then
+		return table[n]
+	end if
+	return "custom"
+end function
+
+// rata kiri untuk kolom
+pad = function(v, n)
+	s = str(v)
+	while s.len < n
+		s = s + " "
+	end while
+	return s
+end function
+
+print("")
+print("<b>RECON " + ip + "</b>")
+print("=" * 46)
+
+router = get_router(ip)
+if router == null then exit("Tidak ada router di " + ip + " (mati / IP salah)")
+
+print("public ip  : " + fmt(router.public_ip))
+print("local ip   : " + fmt(router.local_ip))
+print("kernel     : " + fmt(router.kernel_version))
+
+bssid = router.bssid_name
+if bssid == null then
+	print("wifi       : (kabel / ethernet)")
+else
+	print("wifi       : " + fmt(bssid) + " / " + fmt(router.essid_name))
+end if
+
+fw = router.firewall_rules
+if fw == null then
+	print("firewall   : (tidak ada)")
+else
+	print("firewall   : " + str(fw.len) + " rule")
+	for rule in fw
+		print("             " + rule)
+	end for
+end if
+
+ports = router.used_ports
+if ports == null then exit("Tidak ada port aktif")
+
+print("")
+print("<b>PORT    SERVICE     BANNER</b>")
+terbuka = 0
+for port in ports
+	num = port.port_number()
+	if port.is_closed() then
+		print(" " + pad(num, 8) + pad(svc(num), 12) + "closed")
+	else
+		terbuka = terbuka + 1
+		info = router.port_info(port)
+		print(" " + pad(num, 8) + pad(svc(num), 12) + fmt(info))
+	end if
+end for
+
+print("")
+print("<b>" + str(terbuka) + "</b> port terbuka dari " + str(ports.len) + " entri")
+print("next: lan.src " + ip + "   atau   pwn.src " + ip)

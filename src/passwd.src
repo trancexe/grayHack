@@ -1,0 +1,48 @@
+// ============================================================
+// passwd.src - baca /etc/passwd komputer tempat script ini jalan
+//               lalu decipher semua hash MD5 -> password asli
+// Pakai : passwd.src            (dari dalam shell target / root)
+// Analogi: cat /etc/passwd | cut -d: -f1  +  john/hashcat
+// ============================================================
+
+NL = char(10)
+
+comp = get_shell.host_computer
+crypto = include_lib("/lib/crypto.so")
+if crypto == null then crypto = include_lib(current_path + "/crypto.so")
+
+pw = comp.File("/etc/passwd")
+if pw == null then exit("/etc/passwd tidak ada di komputer ini")
+
+if not pw.has_permission("r") then exit("Tidak punya izin baca /etc/passwd (butuh root)")
+
+content = pw.get_content
+if content == null then exit("Gagal membaca /etc/passwd")
+
+print("")
+print("<b>/etc/passwd</b>")
+print("=" * 46)
+print(" user : password (hasil decipher)")
+
+jumlah = 0
+for line in content.split(NL)
+	if line != "" then
+		tok = line.split(":")
+		if tok.len >= 2 then
+			user = tok[0]
+			hash = tok[1]
+			pass = null
+			if hash != "" then
+				if crypto != null then pass = crypto.decipher(hash)
+			end if
+			if pass == null then pass = "(belum pernah dipakai / unknown)"
+			print("  " + user + " : " + pass)
+			jumlah = jumlah + 1
+		end if
+	end if
+end for
+
+print("")
+print(str(jumlah) + " akun terbaca")
+print("catatan: decipher = lookup hash MD5 yang sudah pernah muncul di dunia game,")
+print("         bukan brute force. Hash random bisa gagal selamanya.")

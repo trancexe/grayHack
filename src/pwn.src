@@ -1,0 +1,261 @@
+// ============================================================
+// pwn.src - auto exploit (metaxploit) + auto loot + eskalasi root
+// Pakai : pwn.src <ip>                 -> coba semua port terbuka
+//         pwn.src <ip> <port>          -> satu port saja
+//         pwn.src <ip> <port> <extra>  -> argumen tambahan overflow
+//                                         (password baru / LAN IP)
+// Alur  : net_use -> dump_lib -> scan -> scan_address -> overflow
+// Analogi: searchsploit + msfconsole -x "use exploit ...; run"
+// ============================================================
+
+NL = char(10)
+
+if params.len < 1 then exit("Pakai: pwn.src <ip> [port] [extra]")
+
+ip = params[0]
+portArg = null
+xargs = null
+if params.len > 1 then portArg = val(params[1])
+if params.len > 2 then xargs = params[2]
+
+metax = include_lib("/lib/metaxploit.so")
+if metax == null then metax = include_lib(current_path + "/metaxploit.so")
+if metax == null then exit("metaxploit.so tidak ada di /lib")
+
+crypto = include_lib("/lib/crypto.so")
+if crypto == null then crypto = include_lib(current_path + "/crypto.so")
+
+fmt = function(v)
+	if v == null then return "-"
+	return str(v)
+end function
+
+svc = function(n)
+	table = {21: "ftp", 22: "ssh", 25: "smtp", 80: "http", 141: "sql", 1222: "rshell", 1542: "repository", 3306: "sql", 3307: "sql", 3308: "sql", 6667: "chat", 37777: "cctv"}
+	if table.hasIndex(n) then
+		return table[n]
+	end if
+	return "custom"
+end function
+
+// decipher hash kalau memungkinkan
+decode = function(user, hash)
+	pass = null
+	if hash != "" then
+		if crypto != null then pass = crypto.decipher(hash)
+	end if
+	if pass == null then return "  " + user + " : " + hash + "   (hash mentah, decipher gagal)"
+	return "  " + user + " : " + pass
+end function
+
+// scan_address menghasilkan teks HTML-ish:
+//   Unsafe check: <b>nama_vuln</b>
+//   * syarat1
+vulnsOf = function(txt)
+	found = []
+	if txt == null then return found
+	parts = txt.split("Unsafe check: ")
+	if parts.len < 2 then return found
+	i = 1
+	while i < parts.len
+		seg = parts[i]
+		a = seg.indexOf("<b>")
+		if a != null then
+			b = seg.indexOf("</b>")
+			if b != null then
+				a3 = a + 3
+				found.push(seg[a3:b])
+			end if
+		end if
+		i = i + 1
+	end while
+	return found
+end function
+
+// ambil kredensial + config bank/mail. mengembalikan [[user, pass], ...]
+loot = function(comp)
+	creds = []
+	print("")
+	print("<b>== LOOT " + fmt(comp.local_ip()) + " ==</b>")
+
+	pw = comp.File("/etc/passwd")
+	if pw == null then
+		print("  /etc/passwd tidak ada")
+	else
+		content = pw.get_content()
+		if content == null then
+			print("  /etc/passwd tidak bisa dibaca (bukan root)")
+		else
+			print("  akun:")
+			for line in content.split(NL)
+				tok = line.split(":")
+				if tok.len >= 2 then
+					user = tok[0]
+					hash = tok[1]
+					if hash != "" then
+						pass = null
+						if crypto != null then pass = crypto.decipher(hash)
+						creds.push([user, pass])
+						print(decode(user, hash))
+					else
+						print("  " + user + " : (tanpa password)")
+					end if
+				end if
+			end for
+		end if
+	end if
+
+	home = comp.File("/home")
+	if home == null then return creds
+	folders = home.get_folders()
+	if folders == null then return creds
+
+	print("")
+	print("  config bank / mail:")
+	ada = false
+	for folder in folders
+		for rel in ["/Config/Bank.txt", "/Config/Mail.txt", "/Desktop/Bank.txt", "/Desktop/Mail.txt"]
+			f = comp.File(folder.path() + rel)
+			if f != null then
+				ada = true
+				print("   " + folder.path() + rel)
+				isi = f.get_content()
+				if isi != null then
+					for l in isi.split(NL)
+						if l != "" then
+							tok = l.split(":")
+							if tok.len >= 2 then
+								print("  " + decode(tok[0], tok[1]))
+							else
+								print("    " + l)
+							end if
+						end if
+					end for
+				end if
+			end if
+		end for
+	end for
+	if not ada then print("   (tidak ada file config yang umum)")
+	return creds
+end function
+
+// ---------------- target port ----------------
+ports = []
+router = get_router(ip)
+if portArg != null then
+	ports.push(portArg)
+else
+	if router == null then exit("Bukan router, sebutkan port: pwn.src " + ip + " <port>")
+	for port in router.used_ports
+		if not port.is_closed() then ports.push(port.port_number())
+	end for
+end if
+if ports.len == 0 then exit("Tidak ada port terbuka di " + ip)
+
+print("")
+print("<b>PWN " + ip + "</b>")
+print("=" * 46)
+
+win = null
+winPort = 0
+winVuln = "-"
+winArea = "-"
+
+for pnum in ports
+	if win != null then break
+	print("")
+	print("[port " + str(pnum) + " " + svc(pnum) + "]")
+
+	session = metax.net_use(ip, pnum)
+	if session == null then
+		print("  x net_use gagal")
+		continue
+	end if
+
+	lib = session.dump_lib()
+	if lib == null then
+		print("  x dump_lib gagal")
+		continue
+	end if
+
+	print("  lib " + fmt(lib.lib_name()) + " v" + fmt(lib.version()) + "  user:" + fmt(session.get_num_users()) + " aktif:" + fmt(session.is_any_active_user()))
+
+	areas = metax.scan(lib)
+	if areas == null then
+		print("  x scan gagal")
+		continue
+	end if
+
+	for area in areas
+		if win != null then break
+		vulns = vulnsOf(metax.scan_address(lib, area))
+		print("  " + area + " -> " + str(vulns.len) + " vuln [" + vulns.join(", ") + "]")
+		for vuln in vulns
+			if win != null then break
+			res = null
+			if xargs == null then
+				res = lib.overflow(area, vuln)
+			else
+				res = lib.overflow(area, vuln, xargs)
+			end if
+			if res != null then
+				ty = typeof(res)
+				if ty == "shell" then win = res
+				if ty == "computer" then win = res
+				if win != null then
+					winPort = pnum
+					winVuln = vuln
+					winArea = area
+					print("  <b>SUKSES</b> " + vuln + " @ " + area + " => " + ty)
+				else
+					print("     ~ " + vuln + " => " + ty + " (" + fmt(res) + ")")
+				end if
+			end if
+		end for
+	end for
+end for
+
+if win == null then exit(NL + "Gagal. Coba metaxploit/crypto versi lain atau port lain.")
+
+print("")
+print("ringkasan: port " + str(winPort) + "  vuln " + winVuln + "  area " + winArea)
+
+comp = win
+if typeof(win) == "shell" then comp = win.host_computer
+creds = loot(comp)
+
+// eskalasi: kalau dapat password root dan ssh terbuka, minta shell root
+if typeof(win) == "shell" then
+	rootPass = null
+	for pair in creds
+		if pair[0] == "root" then
+			if pair[1] != null then rootPass = pair[1]
+		end if
+	end for
+	if rootPass != null then
+		print("")
+		print("  eskalasi: coba ssh root dengan password hasil decipher...")
+		localShell = get_shell()
+		if localShell != null then
+			rootShell = localShell.connect_service(ip, 22, "root", rootPass)
+			if rootShell != null then
+				if typeof(rootShell) == "shell" then
+					print("  <b>root shell didapat</b> via ssh:22")
+					win = rootShell
+					comp = rootShell.host_computer
+					loot(comp)
+				end if
+			else
+				print("  ssh tidak bisa (port 22 tertutup / password salah)")
+			end if
+		end if
+	end if
+end if
+
+if typeof(win) == "shell" then
+	print("")
+	ans = user_input("Buka terminal target? (y/n) ")
+	if ans != null then
+		if lower(ans) == "y" then win.start_terminal()
+	end if
+end if

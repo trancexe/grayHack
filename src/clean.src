@@ -1,0 +1,39 @@
+// ============================================================
+// clean.src - bersihkan jejak di komputer tempat script ini jalan
+// Pakai : clean.src            (jalankan dari shell target, butuh root)
+// Analogi: shred -u /var/log/auth.log ; history -c
+// ============================================================
+
+comp = get_shell.host_computer
+
+targets = ["/var/log/auth.log", "/var/log/syslog", "/var/log/kern.log", "/var/log/daemon.log", "/var/log/messages", "/var/log/lastlog", "/var/log/wtmp", "/var/log/btmp", "/var/log/xferlog", "/var/log/secure", "/var/log/access.log"]
+
+print("")
+print("<b>CLEAN LOG</b>")
+print("=" * 46)
+
+hapus = 0
+for path in targets
+	f = comp.File(path)
+	if f != null then
+		res = f.delete
+		print("  " + path + " -> " + str(res))
+		hapus = hapus + 1
+	end if
+end for
+
+// history milik user aktif
+hist = comp.File(home_dir() + "/.bash_history")
+if hist != null then
+	res = hist.set_content("")
+	print("  .bash_history -> dikosongkan")
+	hapus = hapus + 1
+end if
+
+if hapus == 0 then
+	print("  tidak ada file log yang ditemukan")
+end if
+
+print("")
+print(str(hapus) + " jejak dibersihkan")
+print("catatan: log di router/honeypot tidak bisa disentuh dari sini.")

@@ -1,0 +1,423 @@
+// ============================================================
+// gt.src - GreyTools: satu perintah untuk recon, map, pwn, clean
+// Pakai:
+//   gt recon <ip>            port + banner + firewall (tanpa metaxploit)
+//   gt map <ip>              perangkat LAN + port terbuka
+//   gt pwn <ip> [port]       exploit otomatis + loot (butuh metaxploit.so)
+//   gt clean                 bersihkan jejak lokal, lalu hapus diri sendiri
+// Analogi: nmap + arp -a + msfconsole + shred, digabung jadi satu CLI.
+// ============================================================
+
+NL = char(10)
+
+fmt = function(v)
+	if v == null then return "-"
+	return str(v)
+end function
+
+pad = function(v, n)
+	s = str(v)
+	while s.len < n
+		s = s + " "
+	end while
+	return s
+end function
+
+svc = function(n)
+	t = {21: "ftp", 22: "ssh", 25: "smtp", 80: "http", 141: "sql", 1222: "rshell", 1542: "repository", 3306: "sql", 3307: "sql", 3308: "sql", 6667: "chat", 37777: "cctv"}
+	if t.hasIndex(n) then return t[n]
+	return "custom"
+end function
+
+usage = function()
+	print("<b>gt</b> - GreyTools")
+	print("  gt recon <ip>        port, banner, firewall, wifi")
+	print("  gt map <ip>          perangkat LAN + port terbuka")
+	print("  gt pwn <ip> [port]   exploit + loot (butuh metaxploit.so)")
+	print("  gt clean             hapus jejak lokal, lalu hapus diri sendiri")
+end function
+
+// ---------------- recon ----------------
+recon = function(ip)
+	r = get_router(ip)
+	if r == null then
+		print("tidak ada router di " + ip + " (mati / IP salah)")
+		return
+	end if
+	print("")
+	print("<b>RECON " + ip + "</b>")
+	print("=" * 46)
+	print("public ip  : " + fmt(r.public_ip))
+	print("local ip   : " + fmt(r.local_ip))
+	print("kernel     : " + fmt(r.kernel_version))
+	if r.bssid_name == null then
+		print("wifi       : (kabel / ethernet)")
+	else
+		print("wifi       : " + fmt(r.bssid_name) + " / " + fmt(r.essid_name))
+	end if
+	fw = r.firewall_rules
+	if fw == null then
+		print("firewall   : (tidak ada)")
+	else
+		print("firewall   : " + str(fw.len) + " rule")
+		for rule in fw
+			print("             " + rule)
+		end for
+	end if
+	ports = r.used_ports
+	if ports == null then
+		print("tidak ada port aktif")
+		return
+	end if
+	print("")
+	print("<b>PORT    SERVICE     BANNER</b>")
+	buka = 0
+	for p in ports
+		num = p.port_number()
+		if p.is_closed() then
+			print(" " + pad(num, 8) + pad(svc(num), 12) + "closed")
+		else
+			buka = buka + 1
+			print(" " + pad(num, 8) + pad(svc(num), 12) + fmt(r.port_info(p)))
+		end if
+	end for
+	print("")
+	print("<b>" + str(buka) + "</b> port terbuka dari " + str(ports.len) + " entri")
+	if buka > 0 then print("next: gt pwn " + ip)
+end function
+
+// ---------------- map ----------------
+map = function(ip)
+	r = get_router(ip)
+	if r == null then
+		print("tidak ada router di " + ip)
+		return
+	end if
+	devs = r.devices_lan_ip()
+	if devs == null then
+		print("tidak ada perangkat terdeteksi")
+		return
+	end if
+	print("")
+	print("<b>LAN " + ip + "</b>  (" + str(devs.len) + " perangkat)")
+	print("=" * 46)
+	for d in devs
+		line = " " + d
+		pl = r.device_ports(d)
+		if typeof(pl) == "list" then
+			tb = []
+			for p in pl
+				if not p.is_closed() then tb.push(str(p.port_number()))
+			end for
+			if tb.len == 0 then
+				line = line + "  (semua port tertutup)"
+			else
+				line = line + "  port: " + tb.join(",")
+			end if
+		else
+			line = line + "  (tidak terjangkau)"
+		end if
+		print(line)
+	end for
+	print("")
+	print("catatan: perangkat LAN hanya bisa diserang dari dalam jaringan")
+end function
+
+// ---------------- vuln parser ----------------
+vulnsOf = function(txt)
+	out = []
+	if txt == null then return out
+	parts = txt.split("Unsafe check: ")
+	if parts.len < 2 then return out
+	i = 1
+	while i < parts.len
+		seg = parts[i]
+		a = seg.indexOf("<b>")
+		if a != null then
+			b = seg.indexOf("</b>")
+			if b != null then out.push(seg[a + 3:b])
+		end if
+		i = i + 1
+	end while
+	return out
+end function
+
+decode = function(crypto, user, hash)
+	if hash == null then return "  " + user + " : -"
+	if hash == "" then return "  " + user + " : (tanpa password)"
+	pw = null
+	if crypto != null then pw = crypto.decipher(hash)
+	if pw == null then return "  " + user + " : " + hash + "  (hash mentah)"
+	return "  " + user + " : " + pw
+end function
+
+loot = function(comp, crypto)
+	creds = []
+	print("")
+	print("<b>== LOOT ==</b>")
+	pw = comp.File("/etc/passwd")
+	if pw == null then
+		print("  /etc/passwd tidak ada")
+	else
+		isi = pw.get_content()
+		if isi == null then
+			print("  /etc/passwd tidak bisa dibaca (butuh root)")
+		else
+			for line in isi.split(NL)
+				tok = line.split(":")
+				if tok.len >= 2 then
+					creds.push([tok[0], null])
+					print(decode(crypto, tok[0], tok[1]))
+				end if
+			end for
+		end if
+	end if
+	home = comp.File("/home")
+	if home == null then return creds
+	dirs = home.get_folders()
+	if dirs == null then return creds
+	print("")
+	print("  config bank / mail:")
+	ada = false
+	for d in dirs
+		for rel in ["/Config/Bank.txt", "/Config/Mail.txt", "/Desktop/Bank.txt", "/Desktop/Mail.txt"]
+			f = comp.File(d.path() + rel)
+			if f != null then
+				ada = true
+				isi = f.get_content()
+				print("   " + d.path() + rel)
+				if isi != null then
+					for l in isi.split(NL)
+						if l != "" then
+							tok = l.split(":")
+							if tok.len >= 2 then
+								print(decode(crypto, tok[0], tok[1]))
+							else
+								print("    " + l)
+							end if
+						end if
+					end for
+				end if
+			end if
+		end for
+	end for
+	if not ada then print("   (tidak ada file config umum)")
+	return creds
+end function
+
+// ---------------- pwn ----------------
+pwn = function(ip, portArg)
+	metax = include_lib("/lib/metaxploit.so")
+	if metax == null then metax = include_lib(current_path + "/metaxploit.so")
+	if metax == null then
+		print("")
+		print("<b>metaxploit.so tidak ditemukan</b>")
+		print("  semua langkah exploit butuh library ini di /lib")
+		print("  cari di hackshop -> apt-get addrepo <toko> / apt-get install metaxploit.so")
+		return
+	end if
+	crypto = include_lib("/lib/crypto.so")
+	if crypto == null then crypto = include_lib(current_path + "/crypto.so")
+
+	ports = []
+	if portArg != null then
+		ports.push(portArg)
+	else
+		r = get_router(ip)
+		if r == null then
+			print("bukan router, sebutkan port: gt pwn " + ip + " <port>")
+			return
+		end if
+		for p in r.used_ports
+			if not p.is_closed() then ports.push(p.port_number())
+		end for
+	end if
+	if ports.len == 0 then
+		print("tidak ada port terbuka di " + ip)
+		return
+	end if
+
+	print("")
+	print("<b>PWN " + ip + "</b>")
+	print("=" * 46)
+
+	win = null
+	winPort = 0
+	winVuln = "-"
+	gagal = []
+
+	for pnum in ports
+		if win != null then break
+		print("")
+		print("[port " + str(pnum) + " " + svc(pnum) + "]")
+		sess = metax.net_use(ip, pnum)
+		if sess == null then
+			print("  x net_use gagal (port tertutup / bukan service)")
+			continue
+		end if
+		lib = sess.dump_lib()
+		if lib == null then
+			print("  x dump_lib gagal")
+			continue
+		end if
+		print("  lib " + fmt(lib.lib_name()) + " v" + fmt(lib.version()) + "  user:" + fmt(sess.get_num_users()) + "  aktif:" + fmt(sess.is_any_active_user()))
+		areas = metax.scan(lib)
+		if areas == null then
+			print("  x scan gagal")
+			continue
+		end if
+		for area in areas
+			if win != null then break
+			vulns = vulnsOf(metax.scan_address(lib, area))
+			print("  " + area + " -> " + str(vulns.len) + " vuln")
+			for v in vulns
+				if win != null then break
+				res = lib.overflow(area, v)
+				if res == null then
+					print("     ~ " + v + " -> null")
+					gagal.push(v)
+					continue
+				end if
+				ty = typeof(res)
+				if ty == "shell" then
+					win = res
+				else if ty == "computer" then
+					win = res
+				end if
+				if win != null then
+					winPort = pnum
+					winVuln = v
+					print("  <b>SUKSES</b> " + v + " @ " + area + " => " + ty)
+				else
+					print("     ~ " + v + " -> " + ty + " : " + fmt(res))
+					gagal.push(v)
+				end if
+			end for
+		end for
+	end for
+
+	if win == null then
+		print("")
+		print("gagal di semua port.")
+		if gagal.len > 0 then
+			print("vuln yang dicoba: " + gagal.join(", "))
+			print("kalau pesannya soal syarat (user aktif / versi lib), itu kondisi target,")
+			print("bukan bug script. coba lagi nanti atau target lain.")
+		end if
+		return
+	end if
+
+	print("")
+	print("ringkasan: port " + str(winPort) + "  vuln " + winVuln)
+	comp = win
+	if typeof(win) == "shell" then comp = win.host_computer
+	creds = loot(comp, crypto)
+
+	if typeof(win) == "shell" then
+		print("")
+		ans = user_input("buka terminal target? (y/n) ")
+		if ans != null then
+			if lower(ans) == "y" then win.start_terminal()
+		end if
+	end if
+end function
+
+// ---------------- clean ----------------
+clean = function()
+	comp = get_shell.host_computer
+	print("")
+	print("<b>CLEAN " + fmt(comp.local_ip()) + "</b>")
+	print("=" * 46)
+	hapus = 0
+
+	// log GH: satu file binary di /var/system.log
+	sl = comp.File("/var/system.log")
+	if sl == null then
+		print("  /var/system.log : tidak ada")
+	else
+		r = sl.delete
+		if r == 1 then
+			hapus = hapus + 1
+			print("  /var/system.log : dihapus")
+		else
+			print("  /var/system.log : DITOLAK (butuh root)")
+		end if
+	end if
+
+	// history user aktif
+	h = comp.File(home_dir() + "/.bash_history")
+	if h == null then
+		print("  .bash_history : tidak ada")
+	else
+		r = h.set_content("")
+		if r == 1 then
+			hapus = hapus + 1
+			print("  .bash_history : dikosongkan")
+		else
+			print("  .bash_history : DITOLAK")
+		end if
+	end if
+
+	print("")
+	print(str(hapus) + " jejak dibersihkan")
+
+	// hapus diri sendiri: binary + sumber, biar tidak jadi bukti
+	print("")
+	print("  hapus diri sendiri:")
+	for p in [program_path, program_path + ".src"]
+		f = comp.File(p)
+		if f == null then
+			print("   " + p + " : tidak ada")
+		else
+			print("   " + p + " : " + str(f.delete))
+		end if
+	end for
+end function
+
+// ---------------- dispatch ----------------
+if params.len < 1 then
+	usage()
+	return
+end if
+
+cmd = lower(params[0])
+arg = null
+if params.len > 1 then arg = params[1]
+
+if cmd == "recon" then
+	if arg == null then
+		print("pakai: gt recon <ip>")
+		return
+	end if
+	if not is_valid_ip(arg) then
+		print("IP tidak valid: " + arg)
+		return
+	end if
+	recon(arg)
+else if cmd == "map" then
+	if arg == null then
+		print("pakai: gt map <ip>")
+		return
+	end if
+	if not is_valid_ip(arg) then
+		print("IP tidak valid: " + arg)
+		return
+	end if
+	map(arg)
+else if cmd == "pwn" then
+	if arg == null then
+		print("pakai: gt pwn <ip> [port]")
+		return
+	end if
+	if not is_valid_ip(arg) then
+		print("IP tidak valid: " + arg)
+		return
+	end if
+	prt = null
+	if params.len > 2 then prt = val(params[2])
+	pwn(arg, prt)
+else if cmd == "clean" then
+	clean()
+else
+	usage()
+end if

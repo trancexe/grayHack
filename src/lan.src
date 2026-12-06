@@ -1,0 +1,45 @@
+// ============================================================
+// lan.src - peta perangkat di belakang router (LAN discovery)
+// Pakai : lan.src <ip-router>
+// Analogi Linux: nmap -sn 192.168.1.0/24  (ping sweep + ARP table)
+// ============================================================
+
+if params.len < 1 then exit("Pakai: lan.src <ip-router>")
+
+ip = params[0]
+if not is_valid_ip(ip) then exit("IP tidak valid: " + ip)
+
+router = get_router(ip)
+if router == null then exit("Bukan router: " + ip)
+
+devices = router.devices_lan_ip()
+if devices == null then exit("Tidak ada perangkat terdeteksi")
+
+print("")
+print("<b>LAN MAP " + ip + "</b>  (" + str(devices.len) + " perangkat)")
+print("=" * 46)
+
+for dev in devices
+	line = " " + dev
+	ports = router.device_ports(dev)
+	if typeof(ports) == "list" then
+		terbuka = []
+		for port in ports
+			if not port.is_closed() then
+				terbuka.push(str(port.port_number()))
+			end if
+		end for
+		if terbuka.len == 0 then
+			line = line + "  (semua port tertutup)"
+		else
+			line = line + "  port: " + terbuka.join(",")
+		end if
+	else
+		line = line + "  (firewall blokir / tidak terjangkau)"
+	end if
+	print(line)
+end for
+
+print("")
+print("catatan: perangkat LAN hanya bisa diserang dari dalam jaringan,")
+print("         atau lewat port-forward yang sudah dibuka di router ini.")

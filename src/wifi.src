@@ -1,0 +1,98 @@
+// ============================================================
+// wifi.src - crack WPA jaringan sekitar lalu sambung otomatis
+// Pakai  : wifi.src [ack-awal]        default 6000
+// Alur   : airmon start -> aireplay(maxAcks) -> aircrack -> connect -> airmon stop
+// Analogi: airmon-ng ; airodump-ng ; aireplay-ng ; aircrack-ng
+//
+// Catatan penting: CLI "aireplay" di /bin tidak punya opsi jumlah ACK
+// (selalu sampai Ctrl+C), tapi API crypto.aireplay punya parameter maxAcks
+// yang berhenti sendiri. Makanya script ini pakai API, bukan CLI, supaya
+// bisa menaikkan budget ACK otomatis sampai handshake cukup.
+// ============================================================
+
+crypto = include_lib("/lib/crypto.so")
+if crypto == null then exit("crypto.so tidak ada di /lib")
+
+comp = get_shell.host_computer
+if comp.active_net_card() != "WIFI" then exit("Kartu jaringan aktif bukan WIFI. Script ini butuh perangkat Wi-Fi.")
+
+// cari device wifi (wlan*)
+dev = null
+cards = comp.network_devices()
+if cards != null then
+	for line in cards.split(char(10))
+		tok = line.split(" ")
+		if tok.len > 0 then
+			name = tok[0]
+			if name != null then
+				if name.indexOf("wlan") != null then
+					if dev == null then dev = name
+				end if
+			end if
+		end if
+	end for
+end if
+if dev == null then dev = "wlan0"
+
+nets = comp.wifi_networks(dev)
+if nets == null then exit("Tidak ada jaringan di " + dev)
+if nets.len == 0 then exit("Tidak ada jaringan di " + dev)
+
+print("")
+print("<b>WIFI TARGETS (" + dev + ")</b>")
+i = 0
+for n in nets
+	print(" [" + str(i) + "] " + n)
+	i = i + 1
+end for
+
+pick = user_input(char(10) + "pilih nomor: ")
+idx = val(pick)
+if idx == null then exit("Input bukan angka")
+if idx < 0 then exit("Nomor di luar daftar")
+if idx >= nets.len then exit("Nomor di luar daftar")
+
+// format item: "BSSID PWR ESSID" -> token pertama BSSID, token terakhir ESSID
+// (jangan pakai index tetap: kolom di-pad format_columns, jumlah spasi berubah)
+tokens = []
+for t in nets[idx].split(" ")
+	if t != "" then tokens.push(t)
+end for
+if tokens.len < 2 then exit("Format scan tidak dikenal: " + nets[idx])
+bssid = tokens[0]
+essid = tokens[tokens.len - 1]
+
+// default 6000: hasil uji in-game, 3044 ACK gagal, 6004 ACK berhasil
+budget = 6000
+if params.len > 0 then
+	nilai = val(params[0])
+	if nilai != null then budget = nilai
+end if
+
+print("")
+print("target : " + essid + "  (" + bssid + ")")
+print("mulai  : " + str(budget) + " ACK")
+
+crypto.airmon("start", dev)
+
+pwd = null
+cap = current_path + "/file.cap"
+
+for n in [budget, budget * 2, budget * 4]
+	if pwd != null then break
+	print("  capture " + str(n) + " ack...")
+	crypto.aireplay(bssid, essid, n)
+	pwd = crypto.aircrack(cap)
+	if pwd != null then print("  <b>KEY FOUND [" + pwd + "]</b>")
+end for
+
+crypto.airmon("stop", dev)
+
+if pwd == null then exit("Gagal: handshake kurang / WPA tidak crackable. Coba jaringan lain atau budget lebih besar.")
+
+print("")
+print("menyambung ke " + essid + "...")
+res = comp.connect_wifi(dev, bssid, essid, pwd)
+if typeof(res) == "string" then exit("connect_wifi gagal: " + res)
+
+print("<b>CONNECTED</b> - cek dengan ifconfig")
