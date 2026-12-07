@@ -51,8 +51,13 @@ jeda = function()
 end function
 
 // ---------------- database korban ----------------
-// format satu baris: ip|port|area|vuln
+// format satu baris: ip;port;area;vuln
+// catatan: JANGAN pakai '|' - split() di GreyScript berbasis regex,
+// dan '|' berarti alternatif kosong sehingga memecah tiap karakter
+// path tetap, tidak bergantung folder kerja saat script dijalankan
 dbPath = function()
+	d = home_dir() + "/Script"
+	if get_shell.host_computer.File(d) != null then return d + "/" + DB
 	return current_path + "/" + DB
 end function
 
@@ -64,7 +69,7 @@ bacaDB = function()
 	if isi == null then return out
 	for l in isi.split(NL)
 		if l != "" then
-			t = l.split("|")
+			t = l.split(";")
 			if t.len >= 4 then
 				out.push({"ip": t[0], "port": t[1], "area": t[2], "vuln": t[3]})
 			end if
@@ -88,16 +93,21 @@ catat = function(ip, port, area, vuln)
 	sisa.push({"ip": ip, "port": str(port), "area": area, "vuln": vuln})
 	baris = []
 	for t in sisa
-		baris.push(t.ip + "|" + t.port + "|" + t.area + "|" + t.vuln)
+		baris.push(t.ip + ";" + t.port + ";" + t.area + ";" + t.vuln)
 	end for
 	comp = get_shell.host_computer
-	f = comp.File(dbPath())
+	target = dbPath()
+	f = comp.File(target)
 	if f == null then
-		comp.create_file(dbPath(), baris.join(NL))
-	else
-		f.set_content(baris.join(NL))
+		comp.touch(current_path, DB)
+		f = comp.File(target)
 	end if
-	print("  [catat] " + ip + " -> " + DB)
+	if f == null then
+		print("  [catat] gagal buat " + target)
+		return
+	end if
+	f.set_content(baris.join(NL))
+	print("  [catat] " + ip + " -> " + target)
 end function
 
 // ---------------- recon ----------------
@@ -545,11 +555,13 @@ action = function(cmd, arg)
 				end if
 			end if
 		end if
-		prt = tanya("port (kosong = semua)> ")
-		if prt == null then
-			pwn(arg, null, null, null)
-		else
+		// port hanya ditanya kalau router tidak bisa dibaca
+		if get_router(arg) == null then
+			prt = tanya("bukan router, sebut port> ")
+			if prt == null then return
 			pwn(arg, val(prt), null, null)
+		else
+			pwn(arg, null, null, null)
 		end if
 	else if cmd == "korban" then
 		korban()
@@ -610,20 +622,19 @@ end function
 // ---------------- dispatch ----------------
 if params.len < 1 then
 	menu()
-	return
+else
+	cmd = lower(params[0])
+	arg = null
+	if params.len > 1 then arg = params[1]
+	if cmd == "help" or cmd == "-h" or cmd == "--help" then
+		print("  mine              menu")
+		print("  mine recon <ip>")
+		print("  mine map <ip>")
+		print("  mine pwn <ip> [port]")
+		print("  mine korban")
+		print("  mine clean")
+		print("  mine dec <hash>")
+	else
+		action(cmd, arg)
+	end if
 end if
-
-cmd = lower(params[0])
-arg = null
-if params.len > 1 then arg = params[1]
-if cmd == "help" or cmd == "-h" or cmd == "--help" then
-	print("  mine              menu")
-	print("  mine recon <ip>")
-	print("  mine map <ip>")
-	print("  mine pwn <ip> [port]")
-	print("  mine korban")
-	print("  mine clean")
-	print("  mine dec <hash>")
-	return
-end if
-action(cmd, arg)
