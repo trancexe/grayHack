@@ -121,7 +121,8 @@ recon = function(ip)
 	print("<b>RECON " + ip + "</b>")
 	print("=" * 46)
 	print("public ip  : " + fmt(r.public_ip))
-	print("local ip   : " + fmt(r.local_ip))
+	// local_ip pada objek router = alamat gateway jaringan, bukan IP host
+	print("gateway    : " + fmt(r.local_ip))
 	print("kernel     : " + fmt(r.kernel_version))
 	if r.bssid_name == null then
 		print("wifi       : (kabel / ethernet)")
@@ -156,6 +157,10 @@ recon = function(ip)
 	end for
 	print("")
 	print("<b>" + str(buka) + "</b> port terbuka dari " + str(ports.len) + " entri")
+	devs = r.devices_lan_ip()
+	if devs != null then
+		print("perangkat LAN: " + str(devs.len) + "  ->  mine map " + ip + " untuk lihat host mana yang dituju")
+	end if
 	if buka > 0 then print("next: mine pwn " + ip)
 end function
 
