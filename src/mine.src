@@ -846,9 +846,15 @@ action = function(cmd, arg)
 		if arg == null then return
 		ip = arg
 		prt = 22
-		if params.len > 2 then prt = val(params[2])
 		kr = null
-		if params.len > 3 then kr = params[3]
+		if params.len > 2 then
+			if params[2].indexOf("@") >= 0 then
+				kr = params[2]
+			else
+				prt = val(params[2])
+				if params.len > 3 then kr = params[3]
+			end if
+		end if
 		if kr == null then kr = tanya("user@password> ")
 		if kr == null then return
 		deploy(ip, prt, kr)
