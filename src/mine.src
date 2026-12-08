@@ -446,6 +446,68 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 	selesai(win, ip, winPort, winArea, winVuln, crypto)
 end function
 
+// ---------------- baca file di mesin yang sudah dikuasai ----------------
+// pakai kombinasi tersimpan; tidak perlu shell
+baca = function(ip, path)
+	t = dialog(ip)
+	if t == null then
+		print("  target belum tercatat - jalankan pwn dulu: mine pwn " + ip)
+		return
+	end if
+	meta = include_lib("/lib/metaxploit.so")
+	if meta == null then meta = include_lib(current_path + "/metaxploit.so")
+	if meta == null then
+		print("  metaxploit.so tidak ada")
+		return
+	end if
+	sess = meta.net_use(ip, val(t.port))
+	if sess == null then
+		print("  x net_use gagal")
+		return
+	end if
+	lib = sess.dump_lib()
+	if lib == null then
+		print("  x dump_lib gagal")
+		return
+	end if
+	res = lib.overflow(t.area, t.vuln)
+	if res == null then
+		print("  x overflow gagal (vuln berubah / tertambal)")
+		return
+	end if
+	ty = typeof(res)
+	comp = res
+	if ty == "shell" then comp = res.host_computer
+	if ty != "computer" and ty != "shell" then
+		print("  x bukan akses filesystem: " + ty)
+		return
+	end if
+	f = comp.File(path)
+	if f == null then
+		print("  x tidak ada atau tidak boleh dibaca: " + path)
+		return
+	end if
+	if f.is_folder then
+		print("")
+		print("<b>" + path + "/</b>")
+		for d in f.get_folders()
+			print("  [dir] " + d.name)
+		end for
+		for x in f.get_files()
+			print("  " + pad(x.name, 26) + str(x.size))
+		end for
+		return
+	end if
+	isi = f.get_content()
+	print("")
+	print("<b>" + path + "</b>  (" + str(f.size) + " byte)")
+	if isi == null then
+		print("  (tidak bisa dibaca / biner)")
+	else
+		print(isi)
+	end if
+end function
+
 // ---------------- daftar korban ----------------
 korban = function()
 	daftar = bacaDB()
@@ -568,6 +630,15 @@ action = function(cmd, arg)
 		else
 			pwn(arg, null, null, null)
 		end if
+	else if cmd == "baca" or cmd == "cat" then
+		if arg == null then arg = tanya("ip target> ")
+		if arg == null then return
+		ip = arg
+		pth = null
+		if params.len > 2 then pth = params[2]
+		if pth == null then pth = tanya("path> ")
+		if pth == null then return
+		baca(ip, pth)
 	else if cmd == "korban" then
 		korban()
 	else if cmd == "clean" then
@@ -594,6 +665,7 @@ menu = function()
 		print("  4) korban   daftar mesin yang sudah dikuasai")
 		print("  5) clean    prosedur bersihkan log")
 		print("  6) dec      decipher hash password")
+		print("  7) baca     baca file/folder di mesin yang sudah dikuasai")
 		print("  0) keluar")
 		print("")
 		c = user_input("pilih> ")
@@ -618,6 +690,9 @@ menu = function()
 		else if c == "6" then
 			action("dec", null)
 			jeda()
+		else if c == "7" then
+			action("baca", null)
+			jeda()
 		else
 			print("pilihan tidak ada: " + c)
 		end if
@@ -639,6 +714,7 @@ else
 		print("  mine recon <ip>")
 		print("  mine map <ip>")
 		print("  mine pwn <ip> [port]")
+		print("  mine baca <ip> <path>")
 		print("  mine korban")
 		print("  mine clean")
 		print("  mine dec <hash>")
