@@ -124,7 +124,37 @@ end function
 recon = function(ip)
 	r = get_router(ip)
 	if r == null then
-		print("tidak ada router di " + ip + " (mati / IP salah)")
+		// bukan router / tanpa info router: uji port langsung, jangan langsung bilang mati
+		print("")
+		print("<b>RECON " + ip + "</b> (tanpa info router)")
+		print("=" * 46)
+		meta0 = include_lib("/lib/metaxploit.so")
+		if meta0 == null then meta0 = include_lib(current_path + "/metaxploit.so")
+		if meta0 == null then
+			print("  metaxploit.so tidak ada - tidak bisa uji port")
+			return
+		end if
+		uji = [22, 80, 443, 21, 3306, 8080]
+		hidup = 0
+		for p0 in uji
+			s0 = meta0.net_use(ip, p0)
+			if s0 != null then
+				l0 = s0.dump_lib()
+				nm0 = "?"
+				if l0 != null then nm0 = fmt(l0.lib_name()) + " v" + fmt(l0.version())
+				print("  " + rata(p0, 7) + nm0)
+				hidup = hidup + 1
+			end if
+		end for
+		if hidup == 0 then
+			print("  tidak ada port uji yang menjawab")
+			print("  kemungkinan tidak terjangkau dari sini, atau semua port uji tertutup")
+			print("  uji lain: ssh <user@pass> " + ip)
+		else
+			print("")
+			print("<b>" + str(hidup) + "</b> port uji menjawab")
+			print("next: mine pwn " + ip + " <port>")
+		end if
 		return
 	end if
 	print("")
@@ -489,6 +519,43 @@ nm = function(pth)
 	return parts[parts.len - 1]
 end function
 
+// ---------------- hapus jejak massal di system.log ----------------
+// LogViewer hanya bisa hapus per baris. Ini menyaring berkas teksnya langsung.
+// wajib root. verifikasi dengan membuka ulang LogViewer.
+logclean = function(ip)
+	path = "/var/system.log"
+	if params.len > 2 then path = params[2]
+	f = get_shell.host_computer.File(path)
+	if f == null then
+		print("  x tidak ada / tidak boleh dibaca: " + path)
+		return
+	end if
+	isi = f.get_content()
+	if isi == null then
+		print("  x isi tidak terbaca")
+		return
+	end if
+	baris = isi.split(char(10))
+	hasil = []
+	hapus = 0
+	for b in baris
+		if b.indexOf(ip) >= 0 then
+			hapus = hapus + 1
+		else
+			hasil.push(b)
+		end if
+	end for
+	if hapus == 0 then
+		print("  tidak ada baris berisi " + ip)
+		return
+	end if
+	print("  baris dihapus: " + str(hapus) + " dari " + str(baris.len))
+	f.set_content(hasil.join(char(10)))
+	print("  tulis ulang " + path + " selesai")
+	print("  buka LogViewer.exe untuk memastikan entri benar-benar hilang")
+	print("  kalau entri kembali, berarti daemon menulis ulang dari memori")
+end function
+
 // ---------------- baca file di mesin yang sudah dikuasai ----------------
 // pakai kombinasi tersimpan; tidak perlu shell
 baca = function(ip, path)
@@ -611,8 +678,49 @@ clean = function()
 	end if
 end function
 
-// ---------------- dec ----------------
+// ---------------- dec (dengan cache) ----------------
+// decipher lambat; hash yang sudah dipecahkan disimpan supaya tidak diulang
+cachePath = function()
+	// sengaja di home, tanpa folder baru: create_folder belum terbukti ada di versi game ini
+	return home_dir() + "/Hashes.txt"
+end function
+
+cacheBaca = function(hash)
+	f = get_shell.host_computer.File(cachePath())
+	if f == null then return null
+	isi = f.get_content()
+	if isi == null then return null
+	for b in isi.split(NL)
+		bg = b.split("=")
+		if bg.len >= 2 and bg[0] == hash then return bg[1]
+	end for
+	return null
+end function
+
+cacheTulis = function(hash, pw)
+	pth = cachePath()
+	f = get_shell.host_computer.File(pth)
+	baru = hash + "=" + pw
+	if f == null then
+		get_shell.host_computer.touch(pth.replace("/" + nm(pth), ""), nm(pth))
+		f = get_shell.host_computer.File(pth)
+	end if
+	if f == null then return
+	lama = f.get_content()
+	if lama == null or lama.len == 0 then
+		f.set_content(baru)
+	else
+		f.set_content(lama + NL + baru)
+	end if
+end function
+
 decipher = function(hash)
+	cache = cacheBaca(hash)
+	if cache != null then
+		print("")
+		print("  " + hash + " -> <b>" + cache + "</b>  (dari cache)")
+		return
+	end if
 	crypto = include_lib("/lib/crypto.so")
 	if crypto == null then crypto = include_lib(current_path + "/crypto.so")
 	if crypto == null then
@@ -625,7 +733,67 @@ decipher = function(hash)
 		print("  " + hash + " -> tidak ada di kamus")
 	else
 		print("  " + hash + " -> <b>" + pw + "</b>")
+		cacheTulis(hash, pw)
 	end if
+end function
+
+// ---------------- deploy: masuk + unggah alat ----------
+deploy = function(ip, port, kred)
+	// kred: user@password
+	bg = kred.split("@")
+	if bg.len < 2 then
+		print("  format: user@password   misal root@12345")
+		return
+	end if
+	user = bg[0]
+	pw = bg[1]
+	print("")
+	print("<b>DEPLOY " + ip + ":" + str(port) + "</b>")
+	print("=" * 46)
+	print("  menghubungi " + user + "@" + ip + ":" + str(port) + " ...")
+	sh = get_shell.connect_service(ip, port, user, pw, "ssh")
+	if typeof(sh) == "string" then
+		print("  x " + sh)
+		return
+	end if
+	if typeof(sh) != "shell" then
+		print("  x koneksi gagal (" + typeof(sh) + ")")
+		return
+	end if
+	print("  v tersambung")
+
+	remote = sh.host_computer
+	tujuan = "/home/" + user
+	if user == "root" then tujuan = "/root"
+	if remote.File(tujuan) == null then tujuan = "/tmp"
+	if remote.File(tujuan) == null then
+		print("  x tidak ada folder tujuan yang bisa ditulis")
+		return
+	end if
+
+	daftar = [[program_path, tujuan], ["/lib/metaxploit.so", "/lib"], ["/lib/crypto.so", "/lib"]]
+	for d in daftar
+		src = d[0]
+		dst = d[1]
+		asli = get_shell.host_computer.File(src)
+		if asli == null then
+			print("  - " + src + " tidak ada, dilewati")
+			continue
+		end if
+		if remote.File(dst) == null then
+			print("  - " + dst + " tidak ada di target, dilewati")
+			continue
+		end if
+		hasil = get_shell.scp(src, dst, sh)
+		if hasil == true then
+			print("  v " + src + " -> " + dst)
+		else
+			print("  x " + src + " : " + str(hasil))
+		end if
+	end for
+	print("")
+	print("  selesai. di target jalankan:")
+	print("    cd " + tujuan + " && chmod +x " + nm(program_path) + " && ./" + nm(program_path))
 end function
 
 // ---------------- aksi ----------------
@@ -673,6 +841,21 @@ action = function(cmd, arg)
 		else
 			pwn(arg, null, null, null)
 		end if
+	else if cmd == "deploy" then
+		if arg == null then arg = tanya("ip target> ")
+		if arg == null then return
+		ip = arg
+		prt = 22
+		if params.len > 2 then prt = val(params[2])
+		kr = null
+		if params.len > 3 then kr = params[3]
+		if kr == null then kr = tanya("user@password> ")
+		if kr == null then return
+		deploy(ip, prt, kr)
+	else if cmd == "logclean" then
+		if arg == null then arg = tanya("ip yang dihapus dari log> ")
+		if arg == null then return
+		logclean(arg)
 	else if cmd == "baca" or cmd == "cat" then
 		if arg == null then arg = tanya("ip target> ")
 		if arg == null then return
@@ -757,6 +940,8 @@ else
 		print("  mine recon <ip>")
 		print("  mine map <ip>")
 		print("  mine pwn <ip> [port]")
+		print("  mine deploy <ip> [port] <user@pass>   masuk + unggah mine & library")
+		print("  mine logclean <ip> [path]   hapus baris log berisi IP (wajib root)")
 		print("  mine baca <ip> <path>")
 		print("  mine korban")
 		print("  mine clean")

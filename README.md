@@ -52,6 +52,11 @@ Yang membedakannya dari kumpulan script lepas:
   serangan sukses, kombinasi itu dicatat; serangan berikutnya ke mesin yang sama
   langsung menembak `overflow(area, vuln)` **tanpa scan ulang**.
 - **`mine korban`** menampilkan daftar mesin yang sudah dikuasai, tinggal pilih nomor.
+- **`mine deploy <ip> [port] <user@pass>`** masuk lewat `connect_service` (boleh port
+  non-standar), lalu unggah `mine` + `metaxploit.so` + `crypto.so` dengan `scp`.
+  Selesai pivot tanpa perlu terminal interaktif.
+- **`mine dec <hash>` punya cache** di `~/Hashes.txt`. `decipher` mahal, jadi hash
+  yang sudah dipecahkan tidak diulang.
 - **`mine clean` tidak menghapus `system.log`.** Di Grey Hack file itu dikelola
   aplikasi, isinya ditulis ulang setiap ada event, jadi `rm` tidak berpengaruh.
   Pembersihan hanya bisa lewat `LogViewer.exe`, dan hanya berguna melawan
