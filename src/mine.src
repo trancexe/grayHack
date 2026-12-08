@@ -626,7 +626,10 @@ else
 	cmd = lower(params[0])
 	arg = null
 	if params.len > 1 then arg = params[1]
-	if cmd == "help" or cmd == "-h" or cmd == "--help" then
+	// pwn boleh menerima port sebagai argumen kedua
+	if cmd == "pwn" and params.len > 2 then
+		pwn(params[1], val(params[2]), null, null)
+	else if cmd == "help" or cmd == "-h" or cmd == "--help" then
 		print("  mine              menu")
 		print("  mine recon <ip>")
 		print("  mine map <ip>")
