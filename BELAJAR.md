@@ -187,7 +187,26 @@ hashcat menang. Karena itu password panjang + acak = pertahanan nyata, bukan
 
 ---
 
-## 9. Cheat sheet: game vs Linux nyata
+## 9. Quirk compiler GreyScript in-game
+
+Bukan soal Linux, tapi biaya waktunya nyata. Compiler di dalam game **lebih ketat**
+daripada Greybel:
+
+- **Literal list harus satu baris.** Menulis `["a",\n"b"]` menghasilkan
+  `Compiler Error: got EOL where Comma or RSquare is required`.
+- **`File` tidak punya `.name`.** Ambil nama dari `.path()` lalu pecah dengan
+  `split("/")`. Properti `.size` juga belum terbukti ada — jangan diandalkan.
+- **`get_content()` pada berkas biner tidak mengembalikan `null`** — dia
+  mengembalikan string `can't open <path>. Binary file.` Periksa isinya, jangan
+  hanya memeriksa `null`, kalau tidak pesan error itu akan tersimpan sebagai
+  isi cadangan.
+- **`touch(path, nama)` argumen keduanya nama berkas**, isi ditulis lewat
+  `set_content()`.
+- **`split()` berbasis regex** — jangan pakai `|` sebagai pemisah (berarti "atau").
+  Aman: `;`, `:`, `char(10)`.
+- **`return` di top-level tidak menghentikan eksekusi** — bungkus dengan `if/else`.
+
+## 10. Cheat sheet: game vs Linux nyata
 
 | Game (GreyScript) | Linux nyata | Catatan |
 |---|---|---|
@@ -207,7 +226,7 @@ hashcat menang. Karena itu password panjang + acak = pertahanan nyata, bukan
 
 ---
 
-## 10. Urutan belajar yang disarankan
+## 11. Urutan belajar yang disarankan
 
 1. Main singleplayer, jalankan `scan.src` ke router acak sampai paham arti tiap
    baris output.

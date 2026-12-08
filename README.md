@@ -25,6 +25,21 @@ Status verifikasi:
 | `src/wifi.src` | crack WPA jaringan sekitar lalu sambung otomatis | `airmon-ng`, `aireplay-ng`, `aircrack-ng` |
 | `src/mine.src` | menu interaktif: recon / map / pwn / korban / clean / dec, plus cache target | satu pintu untuk semuanya |
 | `src/gt.src` | grep dari dalam GreyScript | `grep` |
+| `src/backup.src` | cadangkan berkas penting ke home sebelum ganti hardware / reinstall | `tar czf backup.tar.gz`, `rsync` |
+
+## `backup`
+
+`backup` tanpa argumen membuat cadangan bernomor, `backup list` melihat daftar,
+`backup set` menampilkan berkas yang masuk daftar, `backup restore <n>` memulihkan.
+
+Daftar bawaannya: `mine`, `targets.db`, `metaxploit.so`, `crypto.so`, `librshell.so`,
+`libssh.so`, `rshelld`, `rshelld.conf`. Bisa diubah lewat `~/backup.conf`
+(satu path per baris, `#` untuk komentar).
+
+Cadangan disimpan sebagai **berkas datar** di home (`bak-<n>-<path>`) plus satu
+`bak-<n>-manifest.txt`, bukan folder baru — supaya tidak bergantung pada pembuatan
+direktori. Berkas biner yang tidak bisa dibaca lewat API File akan ditandai `biner`
+pada manifest, dan harus diambil ulang lewat `apt` atau `scp`.
 
 ## `mine` (versi 2)
 

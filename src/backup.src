@@ -1,0 +1,227 @@
+// backup.src - cadangkan berkas penting sebelum ganti hardware / reinstall
+//
+// pakai:
+//   backup              buat cadangan baru
+//   backup list         daftar cadangan yang ada
+//   backup set          tampilkan berkas yang akan dicadangkan
+//   backup restore 1    pulihkan cadangan nomor 1
+//
+// Daftar berkas bisa diatur lewat ~/backup.conf (satu path per baris, # = komentar).
+// Cadangan disimpan sebagai berkas datar di home: bak-<n>-<path> dan bak-<n>-manifest.txt
+// (tidak memakai folder baru, supaya aman di mesin mana pun)
+
+comp = get_shell.host_computer
+
+// literal list wajib satu baris: compiler in-game menolak list multi-baris
+PENTING = ["/root/mine", "/root/targets.db", "/lib/metaxploit.so", "/lib/crypto.so", "/lib/librshell.so", "/lib/libssh.so", "/server/rshelld", "/server/conf/rshelld.conf"]
+
+// pad() tidak ada di GreyScript in-game - buat sendiri
+rata = function(s, n)
+	t = str(s)
+	while len(t) < n
+		t = t + " "
+	end while
+	return t
+end function
+
+namaBerkas = function(pth)
+	bag = pth.split("/")
+	return bag[bag.len - 1]
+end function
+
+datar = function(pth)
+	s = pth
+	if s.len > 0 and s[0] == "/" then s = s[1:]
+	return s.replace("/", "_")
+end function
+
+daftarPath = function()
+	kf = comp.File(home_dir() + "/backup.conf")
+	if kf != null then
+		isi = kf.get_content()
+		if isi != null then
+			hasil = []
+			for b in isi.split(char(10))
+				b = b.trim
+				if b.len > 0 and b[0] != "#" then hasil.push(b)
+			end for
+			if hasil.len > 0 then return hasil
+		end if
+	end if
+	return PENTING
+end function
+
+nomorBerikut = function()
+	maks = 0
+	fol = comp.File(home_dir())
+	if fol == null then return 1
+	for f in fol.get_files()
+		nm = namaBerkas(f.path())
+		if nm.indexOf("bak-") == 0 and nm.indexOf("-manifest.txt") > 0 then
+			tok = nm.replace("bak-", "").split("-")
+			v = val(tok[0])
+			if v > maks then maks = v
+		end if
+	end for
+	return maks + 1
+end function
+
+buatCadangan = function()
+	n = nomorBerikut()
+	pref = "bak-" + str(n) + "-"
+	baris = []
+	ok = 0
+	gagal = 0
+	print("")
+	print("<b>Cadangan #" + str(n) + " -> " + home_dir() + "/" + pref + "...</b>")
+	for p in daftarPath()
+		f = comp.File(p)
+		if f == null then
+			print("  - " + rata(p, 30) + "tidak ada")
+			baris.push(p + ";;hilang")
+		else if f.is_folder then
+			print("  - " + rata(p, 30) + "folder, dilewati")
+			baris.push(p + ";;folder")
+		else
+			isi = f.get_content()
+			// get_content() pada biner TIDAK mengembalikan null,
+			// tapi string "can't open <path>. Binary file."
+			if isi == null or (isi.indexOf("can't open") == 0 and isi.indexOf("Binary file") > 0) then
+				print("  x " + rata(p, 30) + "biner, tidak terbaca")
+				baris.push(p + ";;biner")
+				gagal = gagal + 1
+			else
+				nm = pref + datar(p)
+				comp.touch(home_dir(), nm)
+				tf = comp.File(home_dir() + "/" + nm)
+				if tf == null then
+					print("  x " + rata(p, 30) + "gagal menulis salinan")
+					baris.push(p + ";;tulis-gagal")
+					gagal = gagal + 1
+				else
+					tf.set_content(isi)
+					print("  v " + rata(p, 30) + str(isi.len) + " byte")
+					baris.push(p + ";" + nm + ";ok")
+					ok = ok + 1
+				end if
+			end if
+		end if
+	end for
+	mn = pref + "manifest.txt"
+	comp.touch(home_dir(), mn)
+	mf = comp.File(home_dir() + "/" + mn)
+	if mf != null then mf.set_content(baris.join(char(10)))
+	print("")
+	print("  tersimpan: " + str(ok) + "   dilewati: " + str(gagal))
+	print("  manifest : " + mn)
+	if gagal > 0 then
+		print("")
+		print("  Berkas biner tidak bisa disalin lewat script.")
+		print("  Ambil ulang dengan apt, atau salin manual pakai scp:")
+		print("    apt install metaxploit    (repo 14.7.150.238)")
+	end if
+end function
+
+daftarCadangan = function()
+	fol = comp.File(home_dir())
+	if fol == null then
+		print("  x home tidak terbaca")
+		return
+	end if
+	print("")
+	print("<b>Cadangan di " + home_dir() + "</b>")
+	ada = false
+	for f in fol.get_files()
+		nm = namaBerkas(f.path())
+		if nm.indexOf("bak-") == 0 and nm.indexOf("-manifest.txt") > 0 then
+			ada = true
+			print("  " + nm)
+		end if
+	end for
+	if not ada then print("  (belum ada cadangan)")
+	print("")
+	print("  pulihkan dengan: backup restore <nomor>")
+end function
+
+tampilSet = function()
+	print("")
+	print("<b>Berkas yang dicadangkan</b>")
+	for p in daftarPath()
+		f = comp.File(p)
+		st = "tidak ada"
+		if f != null then
+			if f.is_folder then
+				st = "folder"
+			else
+				st = "ada"
+			end if
+		end if
+		print("  " + rata(p, 30) + st)
+	end for
+	print("")
+	print("  atur lewat " + home_dir() + "/backup.conf")
+end function
+
+pulihkan = function(n)
+	mn = home_dir() + "/bak-" + str(n) + "-manifest.txt"
+	mf = comp.File(mn)
+	if mf == null then
+		print("  x manifest tidak ada: bak-" + str(n))
+		return
+	end if
+	isi = mf.get_content()
+	if isi == null then
+		print("  x manifest tidak terbaca")
+		return
+	end if
+	print("")
+	print("<b>Pulihkan dari bak-" + str(n) + "</b>")
+	for b in isi.split(char(10))
+		if b.len > 0 then
+			bg = b.split(";")
+			if bg.len >= 3 then
+				if bg[2] == "ok" then
+					src = comp.File(home_dir() + "/" + bg[1])
+					if src == null then
+						print("  x salinan hilang: " + bg[1])
+					else
+						tgt = comp.File(bg[0])
+						if tgt == null then
+							nmB = namaBerkas(bg[0])
+							folder = bg[0].replace("/" + nmB, "")
+							comp.touch(folder, nmB)
+							tgt = comp.File(bg[0])
+						end if
+						if tgt == null then
+							print("  x tidak bisa dibuat: " + bg[0])
+						else
+							tgt.set_content(src.get_content())
+							print("  v " + bg[0])
+						end if
+					end if
+				else
+					print("  - " + rata(bg[0], 30) + bg[2])
+				end if
+			end if
+		end if
+	end for
+end function
+
+if params.len == 0 then
+	buatCadangan()
+else
+	cmd = params[0]
+	if cmd == "list" then
+		daftarCadangan()
+	else if cmd == "set" then
+		tampilSet()
+	else if cmd == "restore" then
+		if params.len < 2 then
+			print("  pakai: backup restore <nomor>")
+		else
+			pulihkan(val(params[1]))
+		end if
+	else
+		buatCadangan()
+	end if
+end if

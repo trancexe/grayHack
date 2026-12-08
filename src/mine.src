@@ -16,8 +16,18 @@
 // Analogi: nmap + arp -a + msfconsole + john, satu pintu.
 // ============================================================
 
+// pad() tidak ada di GreyScript in-game - buat sendiri
+rata = function(s, n)
+	t = str(s)
+	while len(t) < n
+		t = t + " "
+	end while
+	return t
+end function
+
 NL = char(10)
 DB = "targets.db"
+BATAS = 4
 
 fmt = function(v)
 	if v == null then return "-"
@@ -149,10 +159,10 @@ recon = function(ip)
 	for p in ports
 		num = p.port_number()
 		if p.is_closed() then
-			print(" " + pad(num, 8) + pad(svc(num), 12) + "closed")
+			print(" " + rata(num, 8) + rata(svc(num), 12) + "closed")
 		else
 			buka = buka + 1
-			print(" " + pad(num, 8) + pad(svc(num), 12) + fmt(r.port_info(p)))
+			print(" " + rata(num, 8) + rata(svc(num), 12) + fmt(r.port_info(p)))
 		end if
 	end for
 	print("")
@@ -380,58 +390,85 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 	winPort = 0
 	winVuln = "-"
 	winArea = "-"
+	cad = null
+	cadPort = 0
+	cadVuln = "-"
+	cadArea = "-"
 	gagal = []
 
+	// satu kali tembak tidak cukup: syarat vuln bergantung siapa yang login,
+	// dan scan ulang bisa memunculkan area baru. ulangi beberapa kali.
 	for pnum in ports
 		if win != null then break
 		print("")
 		print("[port " + str(pnum) + " " + svc(pnum) + "]")
-		sess = meta.net_use(ip, pnum)
-		if sess == null then
-			print("  x net_use gagal")
-			continue
-		end if
-		lib = sess.dump_lib()
-		if lib == null then
-			print("  x dump_lib gagal")
-			continue
-		end if
-		print("  lib " + fmt(lib.lib_name()) + " v" + fmt(lib.version()) + "  user:" + fmt(sess.get_num_users()) + "  aktif:" + fmt(sess.is_any_active_user()))
-		areas = meta.scan(lib)
-		if areas == null then
-			print("  x scan gagal")
-			continue
-		end if
-		for area in areas
-			if win != null then break
-			vulns = vulnsOf(meta.scan_address(lib, area))
-			print("  " + area + " -> " + str(vulns.len) + " vuln")
-			for v in vulns
+		ulang = 0
+		while ulang < BATAS and win == null
+			ulang = ulang + 1
+			if ulang > 1 then print("  --- ulang " + str(ulang) + "/" + str(BATAS) + " ---")
+			sess = meta.net_use(ip, pnum)
+			if sess == null then
+				print("  x net_use gagal")
+				continue
+			end if
+			lib = sess.dump_lib()
+			if lib == null then
+				print("  x dump_lib gagal")
+				continue
+			end if
+			if ulang == 1 then print("  lib " + fmt(lib.lib_name()) + " v" + fmt(lib.version()) + "  user:" + fmt(sess.get_num_users()) + "  aktif:" + fmt(sess.is_any_active_user()))
+			areas = meta.scan(lib)
+			if areas == null then
+				print("  x scan gagal")
+				continue
+			end if
+			for area in areas
 				if win != null then break
-				res = lib.overflow(area, v)
-				if res == null then
-					print("     ~ " + v + " -> null")
-					gagal.push(v)
-					continue
-				end if
-				ty = typeof(res)
-				if ty == "shell" then
-					win = res
-				else if ty == "computer" then
-					win = res
-				end if
-				if win != null then
-					winPort = pnum
-					winVuln = v
-					winArea = area
-					print("  <b>SUKSES</b> " + v + " @ " + area + " => " + ty)
-				else
-					print("     ~ " + v + " -> " + ty + " : " + fmt(res))
-					gagal.push(v)
-				end if
+				vulns = vulnsOf(meta.scan_address(lib, area))
+				print("  " + area + " -> " + str(vulns.len) + " vuln")
+				for v in vulns
+					if win != null then break
+					res = lib.overflow(area, v)
+					if res == null then
+						print("     ~ " + v + " -> null")
+						gagal.push(v)
+						continue
+					end if
+					ty = typeof(res)
+					if ty == "shell" then
+						win = res
+						winPort = pnum
+						winVuln = v
+						winArea = area
+						print("  <b>SUKSES</b> " + v + " @ " + area + " => shell")
+					else if ty == "computer" then
+						// simpan sebagai cadangan, tapi terus cari shell
+						if cad == null then
+							cad = res
+							cadPort = pnum
+							cadVuln = v
+							cadArea = area
+							print("  + " + v + " @ " + area + " => computer (cadangan, cari shell)")
+						else
+							print("     ~ " + v + " -> computer (sudah ada cadangan)")
+						end if
+					else
+						print("     ~ " + v + " -> " + ty + " : " + fmt(res))
+						gagal.push(v)
+					end if
+				end for
 			end for
-		end for
+		end while
 	end for
+
+	if win == null and cad != null then
+		print("")
+		print("<b>hanya dapat computer</b>, bukan shell - akses filesystem sebagai user terendah.")
+		win = cad
+		winPort = cadPort
+		winVuln = cadVuln
+		winArea = cadArea
+	end if
 
 	if win == null then
 		print("")
@@ -527,7 +564,7 @@ korban = function()
 	print("=" * 46)
 	i = 1
 	for t in daftar
-		print(" " + pad(i, 3) + t.ip + "  port " + pad(t.port, 6) + t.vuln + " @ " + t.area)
+		print(" " + rata(i, 3) + t.ip + "  port " + rata(t.port, 6) + t.vuln + " @ " + t.area)
 		i = i + 1
 	end for
 	print("  0) kembali")
