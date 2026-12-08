@@ -446,6 +446,12 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 	selesai(win, ip, winPort, winArea, winVuln, crypto)
 end function
 
+// nama berkas dari path lengkap (File tidak punya properti .name)
+nm = function(pth)
+	parts = pth.split("/")
+	return parts[parts.len - 1]
+end function
+
 // ---------------- baca file di mesin yang sudah dikuasai ----------------
 // pakai kombinasi tersimpan; tidak perlu shell
 baca = function(ip, path)
@@ -491,10 +497,10 @@ baca = function(ip, path)
 		print("")
 		print("<b>" + path + "/</b>")
 		for d in f.get_folders()
-			print("  [dir] " + d.name)
+			print("  [dir] " + nm(d.path()))
 		end for
 		for x in f.get_files()
-			print("  " + pad(x.name, 26) + str(x.size))
+			print("  " + nm(x.path()))
 		end for
 		return
 	end if
