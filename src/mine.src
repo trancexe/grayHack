@@ -8,10 +8,13 @@
 //   4) korban     daftar mesin yang sudah kita kuasai, tembak langsung
 //   5) clean      panduan bersihkan log (LogViewer)
 //   6) dec        decipher hash password
+//   7) baca       baca file/folder mesin yang sudah dikuasai
+//   8) bounce     exploit router -> LAN IP di belakangnya
 //   0) keluar
 //
 // CLI langsung (tanpa menu):
 //   mine recon <ip> / map <ip> / pwn <ip> [port] / korban / dec <hash>
+//   mine bounce <router> [port] <lan-ip> / deploy <ip> [port] <user@pass>
 //
 // Analogi: nmap + arp -a + msfconsole + john, satu pintu.
 // ============================================================
@@ -28,6 +31,8 @@ end function
 NL = char(10)
 DB = "targets.db"
 BATAS = 4
+BOUNCE_COMP = null
+BOUNCE_IP = ""
 
 fmt = function(v)
 	if v == null then return "-"
@@ -184,7 +189,7 @@ recon = function(ip)
 		return
 	end if
 	print("")
-	print("<b>PORT    SERVICE     BANNER</b>")
+	print("<b>PORT    SERVICE     BANNER              LAN</b>")
 	buka = 0
 	for p in ports
 		num = p.port_number()
@@ -192,7 +197,7 @@ recon = function(ip)
 			print(" " + rata(num, 8) + rata(svc(num), 12) + "closed")
 		else
 			buka = buka + 1
-			print(" " + rata(num, 8) + rata(svc(num), 12) + fmt(r.port_info(p)))
+			print(" " + rata(num, 8) + rata(svc(num), 12) + rata(fmt(r.port_info(p)), 19) + lanOf(p))
 		end if
 	end for
 	print("")
@@ -224,13 +229,19 @@ map = function(ip)
 		pl = r.device_ports(d)
 		if typeof(pl) == "list" then
 			tb = []
+			tl = []
 			for p in pl
-				if not p.is_closed() then tb.push(str(p.port_number()))
+				if not p.is_closed() then
+					tb.push(str(p.port_number()))
+					ln = lanOf(p)
+					if ln != "-" and tl.indexOf(ln) < 0 then tl.push(ln)
+				end if
 			end for
 			if tb.len == 0 then
 				line = line + "  (semua port tertutup)"
 			else
 				line = line + "  port: " + tb.join(",")
+				if tl.len > 0 then line = line + "  -> " + tl.join(",")
 			end if
 		else
 			line = line + "  (tidak terjangkau)"
@@ -320,6 +331,47 @@ loot = function(comp, crypto)
 	if not ada then print("   (tidak ada file config umum)")
 end function
 
+// alamat LAN di balik sebuah port forward (viper: port.get_lan_ip)
+lanOf = function(p)
+	f = p.get_lan_ip
+	if typeof(f) == "function" then return str(f())
+	if f == null then return "-"
+	return str(f)
+end function
+
+// terima hasil overflow apa pun bentuknya.
+// 5hell/net.5pk.src: file = akses baca, 1 = firewall terbuka, 0 = password berubah
+terimaHasil = function(res, ip, port, area, vuln, crypto)
+	if res == null then return false
+	ty = typeof(res)
+	if ty == "shell" or ty == "computer" then
+		if ty == "computer" then
+			globals.BOUNCE_COMP = res
+			globals.BOUNCE_IP = ip
+		else
+			globals.BOUNCE_COMP = res.host_computer
+			globals.BOUNCE_IP = ip
+		end if
+		print("  <b>SUKSES</b> " + vuln + " @ " + area + " => " + ty)
+		selesai(res, ip, port, area, vuln, crypto)
+		return true
+	else if ty == "file" then
+		print("  <b>SUKSES</b> " + vuln + " @ " + area + " => file")
+		print("  path: " + fmt(res.path))
+		isi = res.get_content()
+		if isi != null then print(isi)
+		return true
+	else if ty == "number" then
+		if res == 1 then
+			print("  <b>SUKSES</b> " + vuln + " @ " + area + " => firewall terbuka")
+		else
+			print("  <b>SUKSES</b> " + vuln + " @ " + area + " => password berubah")
+		end if
+		return true
+	end if
+	return false
+end function
+
 // dipakai setelah shell/computer didapat
 selesai = function(res, ip, port, area, vuln, crypto)
 	ty = typeof(res)
@@ -383,12 +435,9 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 				return
 			end if
 			ty = typeof(res)
-			if ty != "shell" and ty != "computer" then
-				print("  x bukan shell: " + fmt(res))
-				return
+			if not terimaHasil(res, ip, portArg, areaArg, vulnArg, crypto) then
+				print("  x hasil tidak bisa dipakai: " + ty + " " + fmt(res))
 			end if
-			print("  <b>SUKSES</b> " + vulnArg + " => " + ty)
-			selesai(res, ip, portArg, areaArg, vulnArg, crypto)
 			return
 		end if
 	end if
@@ -482,6 +531,8 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 						else
 							print("     ~ " + v + " -> computer (sudah ada cadangan)")
 						end if
+					else if ty == "file" or ty == "number" then
+						if terimaHasil(res, ip, pnum, area, v, crypto) then return
 					else
 						print("     ~ " + v + " -> " + ty + " : " + fmt(res))
 						gagal.push(v)
@@ -511,6 +562,62 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 	end if
 
 	selesai(win, ip, winPort, winArea, winVuln, crypto)
+end function
+
+// ---------------- bounce ----------------
+// exploit router dengan inject LAN IP -> computer object di belakang router
+// pola dari viper/exploit.src, 5hell/net.5pk.src, gscripts/remoteHack
+bounce = function(ip, portArg, inject)
+	meta = include_lib("/lib/metaxploit.so")
+	if meta == null then meta = include_lib(current_path + "/metaxploit.so")
+	if meta == null then
+		print("  metaxploit.so tidak ada di /lib")
+		return
+	end if
+	crypto = include_lib("/lib/crypto.so")
+	if crypto == null then crypto = include_lib(current_path + "/crypto.so")
+	if inject == null or inject == "" then
+		print("  inject wajib LAN IP target, misal 10.0.5.2")
+		return
+	end if
+
+	print("")
+	print("<b>BOUNCE " + ip + ":" + str(portArg) + " -> " + inject + "</b>")
+	print("=" * 46)
+	sess = meta.net_use(ip, portArg)
+	if sess == null then
+		print("  x net_use gagal")
+		return
+	end if
+	lib = sess.dump_lib()
+	if lib == null then
+		print("  x dump_lib gagal")
+		return
+	end if
+	print("  lib " + fmt(lib.lib_name()) + " v" + fmt(lib.version()))
+	areas = meta.scan(lib)
+	if areas == null then
+		print("  x scan gagal")
+		return
+	end if
+
+	for area in areas
+		vulns = vulnsOf(meta.scan_address(lib, area))
+		print("  " + area + " -> " + str(vulns.len) + " vuln")
+		for v in vulns
+			res = lib.overflow(area, v, inject)
+			if res == null then continue
+			ty = typeof(res)
+			if ty == "computer" or ty == "shell" or ty == "file" or ty == "number" then
+				print("  <b>BOUNCE BERHASIL</b> " + v + " @ " + area + " => " + ty)
+				if terimaHasil(res, inject, portArg, area, v, crypto) then return
+			end if
+		end for
+	end for
+	print("")
+	print("  bounce gagal. cek:")
+	print("    - inject harus LAN IP, bukan IP publik")
+	print("    - port router biasanya 8080 atau 0")
 end function
 
 // nama berkas dari path lengkap (File tidak punya properti .name)
@@ -559,6 +666,34 @@ end function
 // ---------------- baca file di mesin yang sudah dikuasai ----------------
 // pakai kombinasi tersimpan; tidak perlu shell
 baca = function(ip, path)
+	if ip == BOUNCE_IP and BOUNCE_COMP != null then
+		f = BOUNCE_COMP.File(path)
+		if f == null then
+			print("  x tidak ada atau tidak boleh dibaca: " + path)
+			return
+		end if
+		print("  pakai objek bounce yang masih aktif")
+		if f.is_folder then
+			print("")
+			print("<b>" + path + "/</b>")
+			for d in f.get_folders()
+				print("  [dir] " + nm(d.path()))
+			end for
+			for x in f.get_files()
+				print("  " + nm(x.path()))
+			end for
+			return
+		end if
+		isi = f.get_content()
+		print("")
+		print("<b>" + path + "</b>")
+		if isi == null then
+			print("  (tidak bisa dibaca / biner)")
+		else
+			print(isi)
+		end if
+		return
+	end if
 	t = dialog(ip)
 	if t == null then
 		print("  target belum tercatat - jalankan pwn dulu: mine pwn " + ip)
@@ -858,6 +993,20 @@ action = function(cmd, arg)
 		if kr == null then kr = tanya("user@password> ")
 		if kr == null then return
 		deploy(ip, prt, kr)
+	else if cmd == "bounce" then
+		if arg == null then arg = tanya("ip router> ")
+		if arg == null then return
+		if not is_valid_ip(arg) then
+			print("IP tidak valid: " + arg)
+			return
+		end if
+		prt = 8080
+		inj = null
+		if params.len > 2 then prt = val(params[2])
+		if params.len > 3 then inj = params[3]
+		if inj == null then inj = tanya("lan ip target> ")
+		if inj == null then return
+		bounce(arg, prt, inj)
 	else if cmd == "logclean" then
 		if arg == null then arg = tanya("ip yang dihapus dari log> ")
 		if arg == null then return
@@ -898,6 +1047,7 @@ menu = function()
 		print("  5) clean    prosedur bersihkan log")
 		print("  6) dec      decipher hash password")
 		print("  7) baca     baca file/folder di mesin yang sudah dikuasai")
+		print("  8) bounce   tembus router ke LAN IP di belakangnya")
 		print("  0) keluar")
 		print("")
 		c = user_input("pilih> ")
@@ -925,6 +1075,9 @@ menu = function()
 		else if c == "7" then
 			action("baca", null)
 			jeda()
+		else if c == "8" then
+			action("bounce", null)
+			jeda()
 		else
 			print("pilihan tidak ada: " + c)
 		end if
@@ -946,6 +1099,7 @@ else
 		print("  mine recon <ip>")
 		print("  mine map <ip>")
 		print("  mine pwn <ip> [port]")
+		print("  mine bounce <router> [port] <lan-ip>   exploit router -> mesin di LAN")
 		print("  mine deploy <ip> [port] <user@pass>   masuk + unggah mine & library")
 		print("  mine logclean <ip> [path]   hapus baris log berisi IP (wajib root)")
 		print("  mine baca <ip> <path>")

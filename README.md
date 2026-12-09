@@ -57,6 +57,13 @@ Yang membedakannya dari kumpulan script lepas:
   Selesai pivot tanpa perlu terminal interaktif.
 - **`mine dec <hash>` punya cache** di `~/Hashes.txt`. `decipher` mahal, jadi hash
   yang sudah dipecahkan tidak diulang.
+- **`mine bounce <router> [port] <lan-ip>`** menjalankan exploit router dengan
+  inject LAN IP. Hasilnya `computer` object untuk mesin di belakang router —
+  inilah jalan menembus `DENY Any Any Any` tanpa port forward.
+- `mine recon`/`map` sekarang menampilkan **LAN tujuan** setiap port forward
+  lewat `get_lan_ip()`.
+- `pwn` mengenali hasil overflow berupa `file`, firewall terbuka, dan password
+  berubah, bukan hanya `shell`/`computer`.
 - **`mine clean` tidak menghapus `system.log`.** Di Grey Hack file itu dikelola
   aplikasi, isinya ditulis ulang setiap ada event, jadi `rm` tidak berpengaruh.
   Pembersihan hanya bisa lewat `LogViewer.exe`, dan hanya berguna melawan
