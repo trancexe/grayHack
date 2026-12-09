@@ -364,7 +364,7 @@ terimaHasil = function(res, ip, port, area, vuln, crypto, router)
 			globals.BOUNCE_IP = ip
 		end if
 		print("  <b>SUCCESS</b> " + vuln + " @ " + area + " => " + ty)
-		selesai(res, ip, port, area, vuln, crypto)
+		selesai(res, ip, port, area, vuln, crypto, router)
 		return true
 	else if ty == "file" then
 		print("  <b>SUCCESS</b> " + vuln + " @ " + area + " => file")
@@ -460,14 +460,14 @@ topo = function()
 end function
 
 // used after obtaining a shell/computer
-selesai = function(res, ip, port, area, vuln, crypto)
+selesai = function(res, ip, port, area, vuln, crypto, router)
 	ty = typeof(res)
 	print("")
 	print("summary: port " + str(port) + "  vuln " + vuln + "  area " + area)
 	comp = res
 	if ty == "shell" then comp = res.host_computer
 	loot(comp, crypto)
-	catat(ip, port, area, vuln, "")
+	catat(ip, port, area, vuln, router)
 	print("")
 	print("  next steps in the target terminal:")
 	print("    sudo -s   (use the root password from loot)")
@@ -648,7 +648,7 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 		return
 	end if
 
-	selesai(win, ip, winPort, winArea, winVuln, crypto)
+	selesai(win, ip, winPort, winArea, winVuln, crypto, "")
 end function
 
 // ---------------- bounce ----------------
