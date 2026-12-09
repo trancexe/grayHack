@@ -657,7 +657,7 @@ bounce = function(ip, portArg, inject)
 	crypto = include_lib("/lib/crypto.so")
 	if crypto == null then crypto = include_lib(current_path + "/crypto.so")
 	if inject == null or inject == "" then
-		print("  inject wajib LAN IP target, misal 10.0.5.2")
+		print("  inject wajib LAN IP target, isi manual lewat argumen")
 		return
 	end if
 
