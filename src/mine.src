@@ -117,7 +117,9 @@ catat = function(ip, port, area, vuln, router)
 	sisa.push({"ip": ip, "port": str(port), "area": area, "vuln": vuln, "router": router})
 	baris = []
 	for t in sisa
-		baris.push(t.ip + ";" + t.port + ";" + t.area + ";" + t.vuln + ";" + t.router)
+		r = ""
+		if t.router != null then r = t.router
+		baris.push(t.ip + ";" + t.port + ";" + t.area + ";" + t.vuln + ";" + r)
 	end for
 	comp = get_shell.host_computer
 	target = dbPath()
