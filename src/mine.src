@@ -702,7 +702,9 @@ bounce = function(ip, portArg, inject)
 					end if
 				end if
 				print("  <b>BOUNCE SUCCESS</b> " + v + " @ " + area + " => " + ty)
-				if terimaHasil(res, inject, portArg, area, v, crypto) then return
+				terimaHasil(res, inject, portArg, area, v, crypto)
+				// firewall-open is only a stepping stone, keep scanning for real access
+				if ty != "number" then return
 			end if
 		end for
 	end for
@@ -1137,7 +1139,7 @@ sesi = function()
 	if inj == null then return
 	// overflow addresses/vulns change between sessions, so retry the scan
 	coba = 0
-	while coba < 5
+	while coba < 1
 		coba = coba + 1
 		globals.BOUNCE_COMP = null
 		globals.BOUNCE_FILE = null
