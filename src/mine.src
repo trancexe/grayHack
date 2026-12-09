@@ -11,6 +11,7 @@
 //   7) baca       baca file/folder mesin yang sudah dikuasai
 //   8) bounce     exploit router -> LAN IP di belakangnya
 //   9) topo       daftar IP + password + peran
+//  10) sync       pusatkan targets.db + topo.db
 //   0) keluar
 //
 // CLI langsung (tanpa menu):
@@ -705,6 +706,18 @@ nm = function(pth)
 	return parts[parts.len - 1]
 end function
 
+folderOf = function(pth)
+	parts = pth.split("/")
+	out = ""
+	i = 0
+	while i < parts.len - 1
+		if parts[i] != "" then out = out + "/" + parts[i]
+		i = i + 1
+	end while
+	if out == "" then out = "/"
+	return out
+end function
+
 // ---------------- hapus jejak massal di system.log ----------------
 // LogViewer hanya bisa hapus per baris. Ini menyaring berkas teksnya langsung.
 // wajib root. verifikasi dengan membuka ulang LogViewer.
@@ -985,6 +998,58 @@ decipher = function(hash)
 	end if
 end function
 
+// ---------------- sync: pusatkan targets.db + topo.db ----------
+// tarik dulu dari server, lalu kirim gabungan lokal ke server
+sync = function(ip, port, kred)
+	bg = kred.split("@")
+	if bg.len < 2 then
+		print("  format: user@password")
+		return
+	end if
+	print("")
+	print("<b>SYNC " + ip + ":" + str(port) + "</b>")
+	print("=" * 46)
+	sh = get_shell.connect_service(ip, port, bg[0], bg[1], "ssh")
+	if typeof(sh) == "string" then
+		print("  x " + sh)
+		return
+	end if
+	if typeof(sh) != "shell" then
+		print("  x koneksi gagal")
+		return
+	end if
+	remote = sh.host_computer
+	if remote.File("/root") == null then
+		print("  x /root tidak ada di server")
+		return
+	end if
+
+	lokal = [[dbPath(), "/root/targets.db"], [topoPath(), "/root/topo.db"]]
+	for pas in lokal
+		lpath = pas[0]
+		rpath = pas[1]
+		if remote.File(rpath) != null then
+			res = sh.scp(rpath, folderOf(lpath), get_shell)
+			print("  v tarik " + nm(rpath) + " -> " + folderOf(lpath) + " : " + str(res))
+		else
+			print("  - " + nm(rpath) + " belum ada di server")
+		end if
+	end for
+
+	for pas in lokal
+		lpath = pas[0]
+		rpath = pas[1]
+		if get_shell.host_computer.File(lpath) != null then
+			res = get_shell.scp(lpath, "/root", sh)
+			print("  v kirim " + nm(lpath) + " -> /root : " + str(res))
+		else
+			print("  - " + nm(lpath) + " tidak ada di mesin ini")
+		end if
+	end for
+	print("")
+	print("  selesai. server punya salinan terbaru.")
+end function
+
 // ---------------- deploy: masuk + unggah alat ----------
 deploy = function(ip, port, kred)
 	// kred: user@password
@@ -1019,7 +1084,7 @@ deploy = function(ip, port, kred)
 		return
 	end if
 
-	daftar = [[program_path, tujuan], ["/lib/metaxploit.so", "/lib"], ["/lib/crypto.so", "/lib"]]
+	daftar = [[program_path, tujuan], ["/lib/metaxploit.so", "/lib"], ["/lib/crypto.so", "/lib"], [dbPath(), tujuan], [topoPath(), tujuan]]
 	for d in daftar
 		src = d[0]
 		dst = d[1]
@@ -1089,6 +1154,22 @@ action = function(cmd, arg)
 		else
 			pwn(arg, null, null, null)
 		end if
+	else if cmd == "sync" then
+		if arg == null then arg = tanya("ip server pusat> ")
+		if arg == null then return
+		prt = 22
+		kr = null
+		if params.len > 2 then
+			if params[2].indexOf("@") >= 0 then
+				kr = params[2]
+			else
+				prt = val(params[2])
+				if params.len > 3 then kr = params[3]
+			end if
+		end if
+		if kr == null then kr = tanya("user@password> ")
+		if kr == null then return
+		sync(arg, prt, kr)
 	else if cmd == "deploy" then
 		if arg == null then arg = tanya("ip target> ")
 		if arg == null then return
@@ -1183,6 +1264,7 @@ menu = function()
 		print("  7) baca     baca file/folder di mesin yang sudah dikuasai")
 		print("  8) bounce   tembus router ke LAN IP di belakangnya")
 		print("  9) topo     daftar IP + password + peran")
+		print(" 10) sync     pusatkan DB ke server")
 		print("  0) keluar")
 		print("")
 		c = user_input("pilih> ")
@@ -1216,6 +1298,9 @@ menu = function()
 		else if c == "9" then
 			action("topo", null)
 			jeda()
+		else if c == "10" then
+			action("sync", null)
+			jeda()
 		else
 			print("pilihan tidak ada: " + c)
 		end if
@@ -1240,7 +1325,8 @@ else
 		print("  mine topo                         tampilkan IP + kredensial + peran")
 		print("  mine topo <ip> <user:pass> <peran> <catatan>   simpan entri")
 		print("  mine bounce <router> [port] <lan-ip>   exploit router -> mesin di LAN")
-		print("  mine deploy <ip> [port] <user@pass>   masuk + unggah mine & library")
+		print("  mine sync <ip> [port] <user@pass>   pusatkan targets.db + topo.db")
+		print("  mine deploy <ip> [port] <user@pass>   masuk + unggah mine, lib & DB")
 		print("  mine logclean <ip> [path]   hapus baris log berisi IP (wajib root)")
 		print("  mine baca <ip> <path>")
 		print("  mine korban")

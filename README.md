@@ -69,6 +69,10 @@ Yang membedakannya dari kumpulan script lepas:
   `mine topo 10.0.5.1 root:12345 router "bounce dari 192.168.1.1"`.
 - Hasil bounce berupa `file` kini dicatat dan objeknya disimpan, supaya
   `mine baca <ip> <path>` bisa menjelajah isi folder tersebut.
+- **`mine sync <ip> [port] <user@pass>`** menyatukan data yang bertebaran:
+  menarik `/root/targets.db` dan `/root/topo.db` dari server pusat, lalu
+  mengirim salinan gabungan dari mesin tempat script dijalankan. `deploy`
+  juga ikut mengunggah kedua DB ke mesin baru.
 - **`mine clean` tidak menghapus `system.log`.** Di Grey Hack file itu dikelola
   aplikasi, isinya ditulis ulang setiap ada event, jadi `rm` tidak berpengaruh.
   Pembersihan hanya bisa lewat `LogViewer.exe`, dan hanya berguna melawan
