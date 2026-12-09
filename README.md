@@ -64,6 +64,11 @@ Yang membedakannya dari kumpulan script lepas:
   lewat `get_lan_ip()`.
 - `pwn` mengenali hasil overflow berupa `file`, firewall terbuka, dan password
   berubah, bukan hanya `shell`/`computer`.
+- **`mine topo`** menyimpan seluruh topologi dan kredensial di satu `topo.db`
+  dengan format `ip;user:pass;peran;catatan`. Menu `9`, atau:
+  `mine topo 10.0.5.1 root:12345 router "bounce dari 192.168.1.1"`.
+- Hasil bounce berupa `file` kini dicatat dan objeknya disimpan, supaya
+  `mine baca <ip> <path>` bisa menjelajah isi folder tersebut.
 - **`mine clean` tidak menghapus `system.log`.** Di Grey Hack file itu dikelola
   aplikasi, isinya ditulis ulang setiap ada event, jadi `rm` tidak berpengaruh.
   Pembersihan hanya bisa lewat `LogViewer.exe`, dan hanya berguna melawan

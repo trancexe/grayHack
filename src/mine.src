@@ -10,6 +10,7 @@
 //   6) dec        decipher hash password
 //   7) baca       baca file/folder mesin yang sudah dikuasai
 //   8) bounce     exploit router -> LAN IP di belakangnya
+//   9) topo       daftar IP + password + peran
 //   0) keluar
 //
 // CLI langsung (tanpa menu):
@@ -30,8 +31,10 @@ end function
 
 NL = char(10)
 DB = "targets.db"
+TOPODB = "topo.db"
 BATAS = 4
 BOUNCE_COMP = null
+BOUNCE_FILE = null
 BOUNCE_IP = ""
 
 fmt = function(v)
@@ -358,8 +361,24 @@ terimaHasil = function(res, ip, port, area, vuln, crypto)
 	else if ty == "file" then
 		print("  <b>SUKSES</b> " + vuln + " @ " + area + " => file")
 		print("  path: " + fmt(res.path))
-		isi = res.get_content()
-		if isi != null then print(isi)
+		globals.BOUNCE_FILE = res
+		globals.BOUNCE_IP = ip
+		catat(ip, port, area, vuln)
+		if res.is_folder then
+			for d in res.get_folders()
+				print("  [dir] " + nm(d.path()))
+			end for
+			for x in res.get_files()
+				print("  [file] " + nm(x.path()))
+			end for
+		else
+			isi = res.get_content()
+			if isi == null then
+				print("  (biner / tidak bisa dibaca)")
+			else
+				print(isi)
+			end if
+		end if
 		return true
 	else if ty == "number" then
 		if res == 1 then
@@ -370,6 +389,66 @@ terimaHasil = function(res, ip, port, area, vuln, crypto)
 		return true
 	end if
 	return false
+end function
+
+// ---------------- topologi: satu tempat untuk IP + kredensial ----------------
+// format: ip;user:pass;peran;catatan
+topoPath = function()
+	d = home_dir() + "/Script"
+	if get_shell.host_computer.File(d) != null then return d + "/" + TOPODB
+	return current_path + "/" + TOPODB
+end function
+
+topoBaca = function()
+	out = []
+	f = get_shell.host_computer.File(topoPath())
+	if f == null then return out
+	isi = f.get_content()
+	if isi == null then return out
+	for l in isi.split(NL)
+		if l != "" then
+			t = l.split(";")
+			if t.len >= 4 then out.push({"ip": t[0], "kred": t[1], "peran": t[2], "cat": t[3]})
+		end if
+	end for
+	return out
+end function
+
+topoTulis = function(ip, kred, peran, cat)
+	sisa = []
+	for t in topoBaca()
+		if t.ip != ip then sisa.push(t)
+	end for
+	sisa.push({"ip": ip, "kred": kred, "peran": peran, "cat": cat})
+	baris = []
+	for t in sisa
+		baris.push(t.ip + ";" + t.kred + ";" + t.peran + ";" + t.cat)
+	end for
+	comp = get_shell.host_computer
+	target = topoPath()
+	f = comp.File(target)
+	if f == null then
+		comp.touch(current_path, TOPODB)
+		f = comp.File(target)
+	end if
+	if f == null then
+		print("  x gagal menulis " + TOPODB)
+		return
+	end if
+	f.set_content(baris.join(NL))
+	print("  [topo] " + ip + " -> " + kred + "  " + peran)
+end function
+
+topo = function()
+	daftar = topoBaca()
+	print("")
+	print("<b>TOPOLOGI</b>")
+	print("=" * 100)
+	for t in daftar
+		print("  " + pad(t.ip, 18) + pad(t.kred, 28) + pad(t.peran, 16) + t.cat)
+	end for
+	print("  total " + str(daftar.len) + " entri  (" + topoPath() + ")")
+	print("  simpan: mine topo <ip> <user:pass> <peran> <catatan>")
 end function
 
 // dipakai setelah shell/computer didapat
@@ -666,6 +745,40 @@ end function
 // ---------------- baca file di mesin yang sudah dikuasai ----------------
 // pakai kombinasi tersimpan; tidak perlu shell
 baca = function(ip, path)
+	if ip == BOUNCE_IP and BOUNCE_FILE != null then
+		cari = null
+		if nm(path) == nm(BOUNCE_FILE.path) then
+			cari = BOUNCE_FILE
+		else
+			for x in BOUNCE_FILE.get_files()
+				if nm(x.path()) == nm(path) then cari = x
+			end for
+			for x in BOUNCE_FILE.get_folders()
+				if nm(x.path()) == nm(path) then cari = x
+			end for
+		end if
+		if cari == null then
+			print("  x tidak ada di objek bounce: " + path)
+			return
+		end if
+		print("  pakai file objek bounce yang masih aktif")
+		if cari.is_folder then
+			print("")
+			print("<b>" + path + "/</b>")
+			for d in cari.get_folders()
+				print("  [dir] " + nm(d.path()))
+			end for
+			for x in cari.get_files()
+				print("  " + nm(x.path()))
+			end for
+			return
+		end if
+		isi = cari.get_content()
+		print("")
+		print("<b>" + path + "</b>")
+		if isi == null then print("  (tidak bisa dibaca / biner)") else print(isi)
+		return
+	end if
 	if ip == BOUNCE_IP and BOUNCE_COMP != null then
 		f = BOUNCE_COMP.File(path)
 		if f == null then
@@ -993,6 +1106,27 @@ action = function(cmd, arg)
 		if kr == null then kr = tanya("user@password> ")
 		if kr == null then return
 		deploy(ip, prt, kr)
+	else if cmd == "topo" then
+		if arg == null then
+			topo()
+		else
+			kr = null
+			per = "-"
+			cat = ""
+			if params.len > 2 then kr = params[2]
+			if params.len > 3 then per = params[3]
+			i = 4
+			while i < params.len
+				if cat != "" then cat = cat + " "
+				cat = cat + params[i]
+				i = i + 1
+			end while
+			if kr == null then
+				print("  isi: mine topo <ip> <user:pass> <peran> <catatan>")
+			else
+				topoTulis(arg, kr, per, cat)
+			end if
+		end if
 	else if cmd == "bounce" then
 		if arg == null then arg = tanya("ip router> ")
 		if arg == null then return
@@ -1048,6 +1182,7 @@ menu = function()
 		print("  6) dec      decipher hash password")
 		print("  7) baca     baca file/folder di mesin yang sudah dikuasai")
 		print("  8) bounce   tembus router ke LAN IP di belakangnya")
+		print("  9) topo     daftar IP + password + peran")
 		print("  0) keluar")
 		print("")
 		c = user_input("pilih> ")
@@ -1078,6 +1213,9 @@ menu = function()
 		else if c == "8" then
 			action("bounce", null)
 			jeda()
+		else if c == "9" then
+			action("topo", null)
+			jeda()
 		else
 			print("pilihan tidak ada: " + c)
 		end if
@@ -1099,6 +1237,8 @@ else
 		print("  mine recon <ip>")
 		print("  mine map <ip>")
 		print("  mine pwn <ip> [port]")
+		print("  mine topo                         tampilkan IP + kredensial + peran")
+		print("  mine topo <ip> <user:pass> <peran> <catatan>   simpan entri")
 		print("  mine bounce <router> [port] <lan-ip>   exploit router -> mesin di LAN")
 		print("  mine deploy <ip> [port] <user@pass>   masuk + unggah mine & library")
 		print("  mine logclean <ip> [path]   hapus baris log berisi IP (wajib root)")
