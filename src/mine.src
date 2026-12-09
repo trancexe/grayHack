@@ -1135,7 +1135,17 @@ sesi = function()
 	if prt == null or prt == "" then prt = "8080"
 	inj = tanya("target LAN ip> ")
 	if inj == null then return
-	bounce(r, val(prt), inj)
+	// overflow addresses/vulns change between sessions, so retry the scan
+	coba = 0
+	while coba < 5
+		coba = coba + 1
+		globals.BOUNCE_COMP = null
+		globals.BOUNCE_FILE = null
+		globals.BOUNCE_IP = ""
+		print("  attempt " + str(coba) + "/5")
+		bounce(r, val(prt), inj)
+		if BOUNCE_IP == inj and (BOUNCE_COMP != null or BOUNCE_FILE != null) then break
+	end while
 	if BOUNCE_IP != inj or (BOUNCE_COMP == null and BOUNCE_FILE == null) then
 		print("  x no active object, session closed")
 		return
