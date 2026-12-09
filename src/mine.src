@@ -118,7 +118,7 @@ catat = function(ip, port, area, vuln, router)
 	baris = []
 	for t in sisa
 		r = ""
-		if t.router != null then r = t.router
+		if hasIndex(t, "router") then r = t.router
 		baris.push(t.ip + ";" + t.port + ";" + t.area + ";" + t.vuln + ";" + r)
 	end for
 	comp = get_shell.host_computer
@@ -853,7 +853,7 @@ baca = function(ip, path)
 	end if
 	// bounced targets must be re-exploited through their router
 	router = ip
-	if t.router != null and t.router != "" then router = t.router
+	if hasIndex(t, "router") and t.router != "" then router = t.router
 	if router != ip then print("  bounce via router " + router)
 	sess = meta.net_use(router, val(t.port))
 	if sess == null then
