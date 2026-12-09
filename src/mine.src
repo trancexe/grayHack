@@ -12,6 +12,7 @@
 //   8) bounce     exploit router -> LAN IP di belakangnya
 //   9) topo       daftar IP + password + peran
 //  10) sync       pusatkan targets.db + topo.db
+//  11) sesi       bounce + baca tanpa install di korban
 //   0) keluar
 //
 // CLI langsung (tanpa menu):
@@ -1109,6 +1110,31 @@ deploy = function(ip, port, kred)
 	print("    cd " + tujuan + " && chmod +x " + nm(program_path) + " && ./" + nm(program_path))
 end function
 
+// ---------------- sesi: bounce + baca dalam satu proses ----------------
+// objek hasil overflow hanya hidup selama script berjalan, jadi semua
+// eksplorasi dilakukan di sini tanpa menjalankan mine di mesin korban
+sesi = function()
+	r = tanya("ip router> ")
+	if r == null then return
+	if not is_valid_ip(r) then
+		print("IP tidak valid: " + r)
+		return
+	end if
+	prt = user_input("port router [8080]> ")
+	if prt == null or prt == "" then prt = "8080"
+	inj = tanya("lan ip target> ")
+	if inj == null then return
+	bounce(r, val(prt), inj)
+	print("")
+	print("  objek aktif: " + inj)
+	print("  ketik path kosong untuk keluar sesi")
+	while true
+		pth = user_input("baca path> ")
+		if pth == null or pth == "" then return
+		baca(inj, pth)
+	end while
+end function
+
 // ---------------- aksi ----------------
 action = function(cmd, arg)
 	if cmd == "recon" then
@@ -1208,6 +1234,8 @@ action = function(cmd, arg)
 				topoTulis(arg, kr, per, cat)
 			end if
 		end if
+	else if cmd == "sesi" then
+		sesi()
 	else if cmd == "bounce" then
 		if arg == null then arg = tanya("ip router> ")
 		if arg == null then return
@@ -1265,6 +1293,7 @@ menu = function()
 		print("  8) bounce   tembus router ke LAN IP di belakangnya")
 		print("  9) topo     daftar IP + password + peran")
 		print(" 10) sync     pusatkan DB ke server")
+		print(" 11) sesi     bounce + baca, objek tetap aktif")
 		print("  0) keluar")
 		print("")
 		c = user_input("pilih> ")
@@ -1301,6 +1330,9 @@ menu = function()
 		else if c == "10" then
 			action("sync", null)
 			jeda()
+		else if c == "11" then
+			action("sesi", null)
+			jeda()
 		else
 			print("pilihan tidak ada: " + c)
 		end if
@@ -1322,6 +1354,7 @@ else
 		print("  mine recon <ip>")
 		print("  mine map <ip>")
 		print("  mine pwn <ip> [port]")
+		print("  mine sesi                         bounce + baca dalam satu proses")
 		print("  mine topo                         tampilkan IP + kredensial + peran")
 		print("  mine topo <ip> <user:pass> <peran> <catatan>   simpan entri")
 		print("  mine bounce <router> [port] <lan-ip>   exploit router -> mesin di LAN")
