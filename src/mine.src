@@ -1,28 +1,28 @@
 // ============================================================
-// mine.src - toolkit terminal interaktif (satu file, tanpa modular)
+// mine.src - interactive terminal toolkit (single file, no modules)
 //
 // Menu:
 //   1) recon      port, banner, firewall, wifi
-//   2) map        perangkat LAN + port terbuka
-//   3) pwn        exploit + loot (otomatis pakai kombinasi tersimpan)
-//   4) korban     daftar mesin yang sudah kita kuasai, tembak langsung
-//   5) clean      panduan bersihkan log (LogViewer)
+//   2) map        LAN devices + open ports
+//   3) pwn        exploit + loot (auto-use saved combo)
+//   4) korban     list of owned machines, direct strike
+//   5) clean      log cleanup guide (LogViewer)
 //   6) dec        decipher hash password
-//   7) baca       baca file/folder mesin yang sudah dikuasai
-//   8) bounce     exploit router -> LAN IP di belakangnya
-//   9) topo       daftar IP + password + peran
-//  10) sync       pusatkan targets.db + topo.db
-//  11) sesi       bounce + baca tanpa install di korban
-//   0) keluar
+//   7) baca       read files/folders on owned machines
+//   8) bounce     exploit router -> LAN IP behind it
+//   9) topo       list of IPs + passwords + roles
+//  10) sync       centralize targets.db + topo.db
+//  11) sesi       bounce + read without installing on the victim
+//   0) exit
 //
-// CLI langsung (tanpa menu):
+// Direct CLI (no menu):
 //   mine recon <ip> / map <ip> / pwn <ip> [port] / korban / dec <hash>
 //   mine bounce <router> [port] <lan-ip> / deploy <ip> [port] <user@pass>
 //
-// Analogi: nmap + arp -a + msfconsole + john, satu pintu.
+// Analogy: nmap + arp -a + msfconsole + john, one door.
 // ============================================================
 
-// pad() tidak ada di GreyScript in-game - buat sendiri
+// pad() is not available in in-game GreyScript - define it here
 rata = function(s, n)
 	t = str(s)
 	while len(t) < n
@@ -67,14 +67,14 @@ tanya = function(label)
 end function
 
 jeda = function()
-	user_input(NL + "[enter] kembali ke menu")
+	user_input(NL + "[enter] back to menu")
 end function
 
-// ---------------- database korban ----------------
-// format satu baris: ip;port;area;vuln
-// catatan: JANGAN pakai '|' - split() di GreyScript berbasis regex,
-// dan '|' berarti alternatif kosong sehingga memecah tiap karakter
-// path tetap, tidak bergantung folder kerja saat script dijalankan
+// ---------------- victim database ----------------
+// one-line format: ip;port;area;vuln
+// note: DO NOT use '|' - split() in GreyScript is regex-based,
+// and '|' means an empty alternative, splitting every character
+// fixed path, independent of the working directory
 dbPath = function()
 	d = home_dir() + "/Script"
 	if get_shell.host_computer.File(d) != null then return d + "/" + DB
@@ -123,25 +123,25 @@ catat = function(ip, port, area, vuln)
 		f = comp.File(target)
 	end if
 	if f == null then
-		print("  [catat] gagal buat " + target)
+		print("  [saved] failed to create " + target)
 		return
 	end if
 	f.set_content(baris.join(NL))
-	print("  [catat] " + ip + " -> " + target)
+	print("  [saved] " + ip + " -> " + target)
 end function
 
 // ---------------- recon ----------------
 recon = function(ip)
 	r = get_router(ip)
 	if r == null then
-		// bukan router / tanpa info router: uji port langsung, jangan langsung bilang mati
+		// not a router / no router info: probe ports directly, do not assume it is dead
 		print("")
-		print("<b>RECON " + ip + "</b> (tanpa info router)")
+		print("<b>RECON " + ip + "</b> (no router info)")
 		print("=" * 46)
 		meta0 = include_lib("/lib/metaxploit.so")
 		if meta0 == null then meta0 = include_lib(current_path + "/metaxploit.so")
 		if meta0 == null then
-			print("  metaxploit.so tidak ada - tidak bisa uji port")
+			print("  metaxploit.so missing - cannot probe ports")
 			return
 		end if
 		uji = [22, 80, 443, 21, 3306, 8080]
@@ -157,12 +157,12 @@ recon = function(ip)
 			end if
 		end for
 		if hidup == 0 then
-			print("  tidak ada port uji yang menjawab")
-			print("  kemungkinan tidak terjangkau dari sini, atau semua port uji tertutup")
-			print("  uji lain: ssh <user@pass> " + ip)
+			print("  no probed port responded")
+			print("  possibly unreachable from here, or all probed ports are closed")
+			print("  alternative: ssh <user@pass> " + ip)
 		else
 			print("")
-			print("<b>" + str(hidup) + "</b> port uji menjawab")
+			print("<b>" + str(hidup) + "</b> probed ports responded")
 			print("next: mine pwn " + ip + " <port>")
 		end if
 		return
@@ -171,17 +171,17 @@ recon = function(ip)
 	print("<b>RECON " + ip + "</b>")
 	print("=" * 46)
 	print("public ip  : " + fmt(r.public_ip))
-	// local_ip pada objek router = alamat gateway jaringan, bukan IP host
+	// local_ip on a router object is the network gateway, not the host IP
 	print("gateway    : " + fmt(r.local_ip))
 	print("kernel     : " + fmt(r.kernel_version))
 	if r.bssid_name == null then
-		print("wifi       : (kabel / ethernet)")
+		print("wifi       : (wired / ethernet)")
 	else
 		print("wifi       : " + fmt(r.bssid_name) + " / " + fmt(r.essid_name))
 	end if
 	fw = r.firewall_rules
 	if fw == null then
-		print("firewall   : (tidak ada)")
+		print("firewall   : (none)")
 	else
 		print("firewall   : " + str(fw.len) + " rule")
 		for rule in fw
@@ -190,7 +190,7 @@ recon = function(ip)
 	end if
 	ports = r.used_ports
 	if ports == null then
-		print("tidak ada port aktif")
+		print("no active ports")
 		return
 	end if
 	print("")
@@ -206,10 +206,10 @@ recon = function(ip)
 		end if
 	end for
 	print("")
-	print("<b>" + str(buka) + "</b> port terbuka dari " + str(ports.len) + " entri")
+	print("<b>" + str(buka) + "</b> open ports out of " + str(ports.len) + " entries")
 	devs = r.devices_lan_ip()
 	if devs != null then
-		print("perangkat LAN: " + str(devs.len) + "  ->  mine map " + ip + " untuk lihat host mana yang dituju")
+		print("LAN devices: " + str(devs.len) + "  ->  mine map " + ip + " to see which host is targeted")
 	end if
 	if buka > 0 then print("next: mine pwn " + ip)
 end function
@@ -218,16 +218,16 @@ end function
 map = function(ip)
 	r = get_router(ip)
 	if r == null then
-		print("tidak ada router di " + ip)
+		print("no router at " + ip)
 		return
 	end if
 	devs = r.devices_lan_ip()
 	if devs == null then
-		print("tidak ada perangkat terdeteksi")
+		print("no devices detected")
 		return
 	end if
 	print("")
-	print("<b>LAN " + ip + "</b>  (" + str(devs.len) + " perangkat)")
+	print("<b>LAN " + ip + "</b>  (" + str(devs.len) + " devices)")
 	print("=" * 46)
 	for d in devs
 		line = " " + d
@@ -243,21 +243,21 @@ map = function(ip)
 				end if
 			end for
 			if tb.len == 0 then
-				line = line + "  (semua port tertutup)"
+				line = line + "  (all ports closed)"
 			else
 				line = line + "  port: " + tb.join(",")
 				if tl.len > 0 then line = line + "  -> " + tl.join(",")
 			end if
 		else
-			line = line + "  (tidak terjangkau)"
+			line = line + "  (unreachable)"
 		end if
 		print(line)
 	end for
 	print("")
-	print("catatan: perangkat LAN hanya bisa diserang dari dalam jaringan")
+	print("note: LAN devices can only be attacked from inside the network")
 end function
 
-// ---------------- helper onderdil ----------------
+// ---------------- component helpers ----------------
 vulnsOf = function(txt)
 	out = []
 	if txt == null then return out
@@ -278,10 +278,10 @@ end function
 
 decode = function(crypto, user, hash)
 	if hash == null then return "  " + user + " : -"
-	if hash == "" then return "  " + user + " : (tanpa password)"
+	if hash == "" then return "  " + user + " : (no password)"
 	pw = null
 	if crypto != null then pw = crypto.decipher(hash)
-	if pw == null then return "  " + user + " : " + hash + "  (hash mentah)"
+	if pw == null then return "  " + user + " : " + hash + "  (raw hash)"
 	return "  " + user + " : " + pw
 end function
 
@@ -290,11 +290,11 @@ loot = function(comp, crypto)
 	print("<b>== LOOT ==</b>")
 	pw = comp.File("/etc/passwd")
 	if pw == null then
-		print("  /etc/passwd tidak ada")
+		print("  /etc/passwd not found")
 	else
 		isi = pw.get_content()
 		if isi == null then
-			print("  /etc/passwd tidak bisa dibaca")
+			print("  /etc/passwd unreadable")
 		else
 			for line in isi.split(NL)
 				tok = line.split(":")
@@ -309,7 +309,7 @@ loot = function(comp, crypto)
 	dirs = home.get_folders()
 	if dirs == null then return
 	print("")
-	print("  config bank / mail:")
+	print("  bank / mail config:")
 	ada = false
 	for d in dirs
 		for rel in ["/Config/Bank.txt", "/Config/Mail.txt", "/Desktop/Bank.txt", "/Desktop/Mail.txt"]
@@ -333,10 +333,10 @@ loot = function(comp, crypto)
 			end if
 		end for
 	end for
-	if not ada then print("   (tidak ada file config umum)")
+	if not ada then print("   (no common config files)")
 end function
 
-// alamat LAN di balik sebuah port forward (viper: port.get_lan_ip)
+// LAN address behind a port forward (viper: port.get_lan_ip)
 lanOf = function(p)
 	f = p.get_lan_ip
 	if typeof(f) == "function" then return str(f())
@@ -344,8 +344,8 @@ lanOf = function(p)
 	return str(f)
 end function
 
-// terima hasil overflow apa pun bentuknya.
-// 5hell/net.5pk.src: file = akses baca, 1 = firewall terbuka, 0 = password berubah
+// accept any overflow result type.
+// 5hell/net.5pk.src: file = read access, 1 = firewall opened, 0 = password changed
 terimaHasil = function(res, ip, port, area, vuln, crypto)
 	if res == null then return false
 	ty = typeof(res)
@@ -357,11 +357,11 @@ terimaHasil = function(res, ip, port, area, vuln, crypto)
 			globals.BOUNCE_COMP = res.host_computer
 			globals.BOUNCE_IP = ip
 		end if
-		print("  <b>SUKSES</b> " + vuln + " @ " + area + " => " + ty)
+		print("  <b>SUCCESS</b> " + vuln + " @ " + area + " => " + ty)
 		selesai(res, ip, port, area, vuln, crypto)
 		return true
 	else if ty == "file" then
-		print("  <b>SUKSES</b> " + vuln + " @ " + area + " => file")
+		print("  <b>SUCCESS</b> " + vuln + " @ " + area + " => file")
 		print("  path: " + fmt(res.path))
 		globals.BOUNCE_FILE = res
 		globals.BOUNCE_IP = ip
@@ -376,7 +376,7 @@ terimaHasil = function(res, ip, port, area, vuln, crypto)
 		else
 			isi = res.get_content()
 			if isi == null then
-				print("  (biner / tidak bisa dibaca)")
+				print("  (binary / unreadable)")
 			else
 				print(isi)
 			end if
@@ -384,17 +384,17 @@ terimaHasil = function(res, ip, port, area, vuln, crypto)
 		return true
 	else if ty == "number" then
 		if res == 1 then
-			print("  <b>SUKSES</b> " + vuln + " @ " + area + " => firewall terbuka")
+			print("  <b>SUCCESS</b> " + vuln + " @ " + area + " => firewall opened")
 		else
-			print("  <b>SUKSES</b> " + vuln + " @ " + area + " => password berubah")
+			print("  <b>SUCCESS</b> " + vuln + " @ " + area + " => password changed")
 		end if
 		return true
 	end if
 	return false
 end function
 
-// ---------------- topologi: satu tempat untuk IP + kredensial ----------------
-// format: ip;user:pass;peran;catatan
+// ---------------- topology: one place for IPs + credentials ----------------
+// format: ip;user:pass;role;note
 topoPath = function()
 	d = home_dir() + "/Script"
 	if get_shell.host_computer.File(d) != null then return d + "/" + TOPODB
@@ -434,7 +434,7 @@ topoTulis = function(ip, kred, peran, cat)
 		f = comp.File(target)
 	end if
 	if f == null then
-		print("  x gagal menulis " + TOPODB)
+		print("  x failed to write " + TOPODB)
 		return
 	end if
 	f.set_content(baris.join(NL))
@@ -444,31 +444,31 @@ end function
 topo = function()
 	daftar = topoBaca()
 	print("")
-	print("<b>TOPOLOGI</b>")
+	print("<b>TOPOLOGY</b>")
 	print("=" * 100)
 	for t in daftar
 		print("  " + pad(t.ip, 18) + pad(t.kred, 28) + pad(t.peran, 16) + t.cat)
 	end for
-	print("  total " + str(daftar.len) + " entri  (" + topoPath() + ")")
-	print("  simpan: mine topo <ip> <user:pass> <peran> <catatan>")
+	print("  total " + str(daftar.len) + " entries  (" + topoPath() + ")")
+	print("  usage: mine topo <ip> <user:pass> <role> <note>")
 end function
 
-// dipakai setelah shell/computer didapat
+// used after obtaining a shell/computer
 selesai = function(res, ip, port, area, vuln, crypto)
 	ty = typeof(res)
 	print("")
-	print("ringkasan: port " + str(port) + "  vuln " + vuln + "  area " + area)
+	print("summary: port " + str(port) + "  vuln " + vuln + "  area " + area)
 	comp = res
 	if ty == "shell" then comp = res.host_computer
 	loot(comp, crypto)
 	catat(ip, port, area, vuln)
 	print("")
-	print("  langkah berikutnya di terminal target:")
-	print("    sudo -s   (pakai password root hasil loot)")
-	print("    LogViewer.exe  (hapus entri ber-IP kamu)")
+	print("  next steps in the target terminal:")
+	print("    sudo -s   (use the root password from loot)")
+	print("    LogViewer.exe  (delete entries from your IP)")
 	if ty == "shell" then
 		print("")
-		ans = user_input("buka terminal target? (y/n) ")
+		ans = user_input("open target terminal? (y/n) ")
 		if ans != null then
 			if lower(ans) == "y" then res.start_terminal()
 		end if
@@ -476,22 +476,22 @@ selesai = function(res, ip, port, area, vuln, crypto)
 end function
 
 // ---------------- pwn ----------------
-// area+vuln terisi  -> jalur cepat, tanpa scan
-// area+vuln kosong  -> scan penuh, lalu catat kombinasinya
+// area+vuln provided -> fast path, no scan
+// area+vuln empty -> full scan, then save the combo
 pwn = function(ip, portArg, areaArg, vulnArg)
 	meta = include_lib("/lib/metaxploit.so")
 	if meta == null then meta = include_lib(current_path + "/metaxploit.so")
 	if meta == null then
 		print("")
-		print("<b>metaxploit.so tidak ada di /lib</b>")
-		print("  hackshop -> apt-get addrepo <toko> -> apt-get update")
+		print("<b>metaxploit.so missing from /lib</b>")
+		print("  hackshop -> apt-get addrepo <shop> -> apt-get update")
 		print("  -> apt-get install metaxploit.so")
 		return
 	end if
 	crypto = include_lib("/lib/crypto.so")
 	if crypto == null then crypto = include_lib(current_path + "/crypto.so")
 
-	// --- jalur cepat ---
+	// --- fast path ---
 	if areaArg != null then
 		if vulnArg != null then
 			print("")
@@ -501,36 +501,36 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 			print("  area : " + areaArg)
 			sess = meta.net_use(ip, portArg)
 			if sess == null then
-				print("  x net_use gagal")
+				print("  x net_use failed")
 				return
 			end if
 			lib = sess.dump_lib()
 			if lib == null then
-				print("  x dump_lib gagal")
+				print("  x dump_lib failed")
 				return
 			end if
 			print("  lib  : " + fmt(lib.lib_name()) + " v" + fmt(lib.version()))
 			res = lib.overflow(areaArg, vulnArg)
 			if res == null then
-				print("  x overflow gagal (tertambal / versi beda)")
+				print("  x overflow failed (patched / version mismatch)")
 				return
 			end if
 			ty = typeof(res)
 			if not terimaHasil(res, ip, portArg, areaArg, vulnArg, crypto) then
-				print("  x hasil tidak bisa dipakai: " + ty + " " + fmt(res))
+				print("  x unusable result: " + ty + " " + fmt(res))
 			end if
 			return
 		end if
 	end if
 
-	// --- scan penuh ---
+	// --- full scan ---
 	ports = []
 	if portArg != null then
 		ports.push(portArg)
 	else
 		r = get_router(ip)
 		if r == null then
-			print("bukan router, sebutkan port: mine pwn " + ip + " <port>")
+			print("not a router, specify port: mine pwn " + ip + " <port>")
 			return
 		end if
 		for p in r.used_ports
@@ -538,7 +538,7 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 		end for
 	end if
 	if ports.len == 0 then
-		print("tidak ada port terbuka di " + ip)
+		print("no open ports on " + ip)
 		return
 	end if
 
@@ -556,8 +556,8 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 	cadArea = "-"
 	gagal = []
 
-	// satu kali tembak tidak cukup: syarat vuln bergantung siapa yang login,
-	// dan scan ulang bisa memunculkan area baru. ulangi beberapa kali.
+	// one shot is not enough: vuln requirements depend on who is logged in,
+	// and rescanning can reveal new areas. retry a few times.
 	for pnum in ports
 		if win != null then break
 		print("")
@@ -565,21 +565,21 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 		ulang = 0
 		while ulang < BATAS and win == null
 			ulang = ulang + 1
-			if ulang > 1 then print("  --- ulang " + str(ulang) + "/" + str(BATAS) + " ---")
+			if ulang > 1 then print("  --- retry " + str(ulang) + "/" + str(BATAS) + " ---")
 			sess = meta.net_use(ip, pnum)
 			if sess == null then
-				print("  x net_use gagal")
+				print("  x net_use failed")
 				continue
 			end if
 			lib = sess.dump_lib()
 			if lib == null then
-				print("  x dump_lib gagal")
+				print("  x dump_lib failed")
 				continue
 			end if
-			if ulang == 1 then print("  lib " + fmt(lib.lib_name()) + " v" + fmt(lib.version()) + "  user:" + fmt(sess.get_num_users()) + "  aktif:" + fmt(sess.is_any_active_user()))
+			if ulang == 1 then print("  lib " + fmt(lib.lib_name()) + " v" + fmt(lib.version()) + "  user:" + fmt(sess.get_num_users()) + "  active:" + fmt(sess.is_any_active_user()))
 			areas = meta.scan(lib)
 			if areas == null then
-				print("  x scan gagal")
+				print("  x scan failed")
 				continue
 			end if
 			for area in areas
@@ -600,17 +600,17 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 						winPort = pnum
 						winVuln = v
 						winArea = area
-						print("  <b>SUKSES</b> " + v + " @ " + area + " => shell")
+						print("  <b>SUCCESS</b> " + v + " @ " + area + " => shell")
 					else if ty == "computer" then
-						// simpan sebagai cadangan, tapi terus cari shell
+						// save as fallback, but keep looking for a shell
 						if cad == null then
 							cad = res
 							cadPort = pnum
 							cadVuln = v
 							cadArea = area
-							print("  + " + v + " @ " + area + " => computer (cadangan, cari shell)")
+							print("  + " + v + " @ " + area + " => computer (fallback, still looking for shell)")
 						else
-							print("     ~ " + v + " -> computer (sudah ada cadangan)")
+							print("     ~ " + v + " -> computer (fallback already saved)")
 						end if
 					else if ty == "file" or ty == "number" then
 						if terimaHasil(res, ip, pnum, area, v, crypto) then return
@@ -625,7 +625,7 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 
 	if win == null and cad != null then
 		print("")
-		print("<b>hanya dapat computer</b>, bukan shell - akses filesystem sebagai user terendah.")
+		print("<b>only got a computer</b>, not a shell - filesystem access as the lowest user.")
 		win = cad
 		winPort = cadPort
 		winVuln = cadVuln
@@ -634,10 +634,10 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 
 	if win == null then
 		print("")
-		print("gagal di semua port.")
+		print("failed on all ports.")
 		if gagal.len > 0 then
-			print("vuln dicoba: " + gagal.join(", "))
-			print("kalau pesannya soal syarat (user aktif / versi lib), itu kondisi target.")
+			print("vulns tried: " + gagal.join(", "))
+			print("if the message mentions requirements (active user / lib version), that is a target condition.")
 		end if
 		return
 	end if
@@ -646,19 +646,19 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 end function
 
 // ---------------- bounce ----------------
-// exploit router dengan inject LAN IP -> computer object di belakang router
-// pola dari viper/exploit.src, 5hell/net.5pk.src, gscripts/remoteHack
+// exploit router with LAN IP inject -> computer object behind the router
+// pattern from viper/exploit.src, 5hell/net.5pk.src, gscripts/remoteHack
 bounce = function(ip, portArg, inject)
 	meta = include_lib("/lib/metaxploit.so")
 	if meta == null then meta = include_lib(current_path + "/metaxploit.so")
 	if meta == null then
-		print("  metaxploit.so tidak ada di /lib")
+		print("  metaxploit.so missing from /lib")
 		return
 	end if
 	crypto = include_lib("/lib/crypto.so")
 	if crypto == null then crypto = include_lib(current_path + "/crypto.so")
 	if inject == null or inject == "" then
-		print("  inject wajib LAN IP target, isi manual lewat argumen")
+		print("  inject must be the target LAN IP, entered manually via argument")
 		return
 	end if
 
@@ -667,18 +667,18 @@ bounce = function(ip, portArg, inject)
 	print("=" * 46)
 	sess = meta.net_use(ip, portArg)
 	if sess == null then
-		print("  x net_use gagal")
+		print("  x net_use failed")
 		return
 	end if
 	lib = sess.dump_lib()
 	if lib == null then
-		print("  x dump_lib gagal")
+		print("  x dump_lib failed")
 		return
 	end if
 	print("  lib " + fmt(lib.lib_name()) + " v" + fmt(lib.version()))
 	areas = meta.scan(lib)
 	if areas == null then
-		print("  x scan gagal")
+		print("  x scan failed")
 		return
 	end if
 
@@ -690,18 +690,18 @@ bounce = function(ip, portArg, inject)
 			if res == null then continue
 			ty = typeof(res)
 			if ty == "computer" or ty == "shell" or ty == "file" or ty == "number" then
-				print("  <b>BOUNCE BERHASIL</b> " + v + " @ " + area + " => " + ty)
+				print("  <b>BOUNCE SUCCESS</b> " + v + " @ " + area + " => " + ty)
 				if terimaHasil(res, inject, portArg, area, v, crypto) then return
 			end if
 		end for
 	end for
 	print("")
-	print("  bounce gagal. cek:")
-	print("    - inject harus LAN IP, bukan IP publik")
-	print("    - port router biasanya 8080 atau 0")
+	print("  bounce failed. check:")
+	print("    - inject must be a LAN IP, not a public IP")
+	print("    - router port is usually 8080 or 0")
 end function
 
-// nama berkas dari path lengkap (File tidak punya properti .name)
+// file name from a full path (File has no .name property)
 nm = function(pth)
 	parts = pth.split("/")
 	return parts[parts.len - 1]
@@ -719,20 +719,20 @@ folderOf = function(pth)
 	return out
 end function
 
-// ---------------- hapus jejak massal di system.log ----------------
-// LogViewer hanya bisa hapus per baris. Ini menyaring berkas teksnya langsung.
-// wajib root. verifikasi dengan membuka ulang LogViewer.
+// ---------------- bulk trace removal from system.log ----------------
+// LogViewer deletes line by line. This filters the text file directly.
+// root required. verify by reopening LogViewer.
 logclean = function(ip)
 	path = "/var/system.log"
 	if params.len > 2 then path = params[2]
 	f = get_shell.host_computer.File(path)
 	if f == null then
-		print("  x tidak ada / tidak boleh dibaca: " + path)
+		print("  x missing or unreadable: " + path)
 		return
 	end if
 	isi = f.get_content()
 	if isi == null then
-		print("  x isi tidak terbaca")
+		print("  x content unreadable")
 		return
 	end if
 	baris = isi.split(char(10))
@@ -746,18 +746,18 @@ logclean = function(ip)
 		end if
 	end for
 	if hapus == 0 then
-		print("  tidak ada baris berisi " + ip)
+		print("  no lines containing " + ip)
 		return
 	end if
-	print("  baris dihapus: " + str(hapus) + " dari " + str(baris.len))
+	print("  lines removed: " + str(hapus) + " from " + str(baris.len))
 	f.set_content(hasil.join(char(10)))
-	print("  tulis ulang " + path + " selesai")
-	print("  buka LogViewer.exe untuk memastikan entri benar-benar hilang")
-	print("  kalau entri kembali, berarti daemon menulis ulang dari memori")
+	print("  rewrote " + path + " done")
+	print("  open LogViewer.exe to confirm the entries are really gone")
+	print("  if entries return, a daemon rewrote them from memory")
 end function
 
-// ---------------- baca file di mesin yang sudah dikuasai ----------------
-// pakai kombinasi tersimpan; tidak perlu shell
+// ---------------- read files on an owned machine ----------------
+// use the saved combo; no shell needed
 baca = function(ip, path)
 	if ip == BOUNCE_IP and BOUNCE_FILE != null then
 		cari = null
@@ -772,10 +772,10 @@ baca = function(ip, path)
 			end for
 		end if
 		if cari == null then
-			print("  x tidak ada di objek bounce: " + path)
+			print("  x not in the bounce object: " + path)
 			return
 		end if
-		print("  pakai file objek bounce yang masih aktif")
+		print("  using the active bounce file object")
 		if cari.is_folder then
 			print("")
 			print("<b>" + path + "/</b>")
@@ -790,16 +790,16 @@ baca = function(ip, path)
 		isi = cari.get_content()
 		print("")
 		print("<b>" + path + "</b>")
-		if isi == null then print("  (tidak bisa dibaca / biner)") else print(isi)
+		if isi == null then print("  (unreadable / binary)") else print(isi)
 		return
 	end if
 	if ip == BOUNCE_IP and BOUNCE_COMP != null then
 		f = BOUNCE_COMP.File(path)
 		if f == null then
-			print("  x tidak ada atau tidak boleh dibaca: " + path)
+			print("  x missing or unreadable: " + path)
 			return
 		end if
-		print("  pakai objek bounce yang masih aktif")
+		print("  using the active bounce object")
 		if f.is_folder then
 			print("")
 			print("<b>" + path + "/</b>")
@@ -815,7 +815,7 @@ baca = function(ip, path)
 		print("")
 		print("<b>" + path + "</b>")
 		if isi == null then
-			print("  (tidak bisa dibaca / biner)")
+			print("  (unreadable / binary)")
 		else
 			print(isi)
 		end if
@@ -823,40 +823,40 @@ baca = function(ip, path)
 	end if
 	t = dialog(ip)
 	if t == null then
-		print("  target belum tercatat - jalankan pwn dulu: mine pwn " + ip)
+		print("  target not recorded - run pwn first: mine pwn " + ip)
 		return
 	end if
 	meta = include_lib("/lib/metaxploit.so")
 	if meta == null then meta = include_lib(current_path + "/metaxploit.so")
 	if meta == null then
-		print("  metaxploit.so tidak ada")
+		print("  metaxploit.so missing")
 		return
 	end if
 	sess = meta.net_use(ip, val(t.port))
 	if sess == null then
-		print("  x net_use gagal")
+		print("  x net_use failed")
 		return
 	end if
 	lib = sess.dump_lib()
 	if lib == null then
-		print("  x dump_lib gagal")
+		print("  x dump_lib failed")
 		return
 	end if
 	res = lib.overflow(t.area, t.vuln)
 	if res == null then
-		print("  x overflow gagal (vuln berubah / tertambal)")
+		print("  x overflow failed (vuln changed / patched)")
 		return
 	end if
 	ty = typeof(res)
 	comp = res
 	if ty == "shell" then comp = res.host_computer
 	if ty != "computer" and ty != "shell" then
-		print("  x bukan akses filesystem: " + ty)
+		print("  x not filesystem access: " + ty)
 		return
 	end if
 	f = comp.File(path)
 	if f == null then
-		print("  x tidak ada atau tidak boleh dibaca: " + path)
+		print("  x missing or unreadable: " + path)
 		return
 	end if
 	if f.is_folder then
@@ -872,41 +872,41 @@ baca = function(ip, path)
 	end if
 	isi = f.get_content()
 	print("")
-	print("<b>" + path + "</b>  (" + str(f.size) + " byte)")
+	print("<b>" + path + "</b>  (" + str(f.size) + " bytes)")
 	if isi == null then
-		print("  (tidak bisa dibaca / biner)")
+		print("  (unreadable / binary)")
 	else
 		print(isi)
 	end if
 end function
 
-// ---------------- daftar korban ----------------
+// ---------------- victim list ----------------
 korban = function()
 	daftar = bacaDB()
 	if daftar.len == 0 then
 		print("")
-		print("belum ada korban tersimpan (" + DB + ")")
+		print("no victims saved yet (" + DB + ")")
 		return
 	end if
 	print("")
-	print("<b>DAFTAR KORBAN</b>")
+	print("<b>VICTIM LIST</b>")
 	print("=" * 46)
 	i = 1
 	for t in daftar
 		print(" " + rata(i, 3) + t.ip + "  port " + rata(t.port, 6) + t.vuln + " @ " + t.area)
 		i = i + 1
 	end for
-	print("  0) kembali")
-	c = tanya(NL + "pilih> ")
+	print("  0) back")
+	c = tanya(NL + "choose> ")
 	if c == null then return
 	n = val(c)
 	if n < 1 then return
 	if n > daftar.len then
-		print("nomor tidak ada")
+		print("no such number")
 		return
 	end if
 	t = daftar[n - 1]
-	print("  tembak " + t.ip + " :" + t.port + " " + t.vuln + " @ " + t.area)
+	print("  strike " + t.ip + " :" + t.port + " " + t.vuln + " @ " + t.area)
 	pwn(t.ip, val(t.port), t.area, t.vuln)
 end function
 
@@ -914,36 +914,36 @@ end function
 clean = function()
 	comp = get_shell.host_computer
 	print("")
-	print("<b>CLEAN - prosedur</b>")
+	print("<b>CLEAN - procedure</b>")
 	print("=" * 46)
-	print("  GH mencatat event di /var/system.log (biner, bukan teks).")
-	print("  menghapus filenya TIDAK efektif: entri ditulis ulang.")
+	print("  GH logs events to /var/system.log (binary, not text).")
+	print("  deleting the file is NOT effective: entries get rewritten.")
 	print("")
-	print("  1) di terminal target:  LogViewer.exe")
+	print("  1) on the target terminal:  LogViewer.exe")
 	print("  2) FileExplorer.exe  -> /var -> system.log")
-	print("  3) hapus entri milikmu: 'shell obtained' / 'file deleted'")
-	print("  4) cek admin aktif: ps  (cari proses 'dsession')")
+	print("  3) delete your entries: 'shell obtained' / 'file deleted'")
+	print("  4) check active admin: ps  (look for 'dsession')")
 	print("")
-	print("  active trace  : admin sedang login -> putuskan koneksi")
-	print("  passive trace : setelah putus -> log yang dibersihkan")
+	print("  active trace  : admin logged in -> drop the connection")
+	print("  passive trace : after disconnect -> cleaned logs")
 	print("")
 	h = comp.File(home_dir() + "/.bash_history")
 	if h == null then
-		print("  .bash_history : tidak ada")
+		print("  .bash_history : none")
 	else
 		r = h.set_content("")
 		if r == 1 then
-			print("  .bash_history : dikosongkan")
+			print("  .bash_history : emptied")
 		else
-			print("  .bash_history : DITOLAK")
+			print("  .bash_history : REJECTED")
 		end if
 	end if
 end function
 
-// ---------------- dec (dengan cache) ----------------
-// decipher lambat; hash yang sudah dipecahkan disimpan supaya tidak diulang
+// ---------------- dec (with cache) ----------------
+// decipher is slow; cracked hashes are cached to avoid repeating work
 cachePath = function()
-	// sengaja di home, tanpa folder baru: create_folder belum terbukti ada di versi game ini
+	// kept in home, no new folder: create_folder is not verified in this game version
 	return home_dir() + "/Hashes.txt"
 end function
 
@@ -980,27 +980,27 @@ decipher = function(hash)
 	cache = cacheBaca(hash)
 	if cache != null then
 		print("")
-		print("  " + hash + " -> <b>" + cache + "</b>  (dari cache)")
+		print("  " + hash + " -> <b>" + cache + "</b>  (from cache)")
 		return
 	end if
 	crypto = include_lib("/lib/crypto.so")
 	if crypto == null then crypto = include_lib(current_path + "/crypto.so")
 	if crypto == null then
-		print("crypto.so tidak ada di /lib")
+		print("crypto.so missing from /lib")
 		return
 	end if
 	pw = crypto.decipher(hash)
 	print("")
 	if pw == null then
-		print("  " + hash + " -> tidak ada di kamus")
+		print("  " + hash + " -> not in the dictionary")
 	else
 		print("  " + hash + " -> <b>" + pw + "</b>")
 		cacheTulis(hash, pw)
 	end if
 end function
 
-// ---------------- sync: pusatkan targets.db + topo.db ----------
-// tarik dulu dari server, lalu kirim gabungan lokal ke server
+// ---------------- sync: centralize targets.db + topo.db ----------
+// pull from the server first, then push the merged local copy back
 sync = function(ip, port, kred)
 	bg = kred.split("@")
 	if bg.len < 2 then
@@ -1016,12 +1016,12 @@ sync = function(ip, port, kred)
 		return
 	end if
 	if typeof(sh) != "shell" then
-		print("  x koneksi gagal")
+		print("  x connection failed")
 		return
 	end if
 	remote = sh.host_computer
 	if remote.File("/root") == null then
-		print("  x /root tidak ada di server")
+		print("  x /root missing on server")
 		return
 	end if
 
@@ -1031,9 +1031,9 @@ sync = function(ip, port, kred)
 		rpath = pas[1]
 		if remote.File(rpath) != null then
 			res = sh.scp(rpath, folderOf(lpath), get_shell)
-			print("  v tarik " + nm(rpath) + " -> " + folderOf(lpath) + " : " + str(res))
+			print("  v pulled " + nm(rpath) + " -> " + folderOf(lpath) + " : " + str(res))
 		else
-			print("  - " + nm(rpath) + " belum ada di server")
+			print("  - " + nm(rpath) + " not yet on server")
 		end if
 	end for
 
@@ -1042,21 +1042,21 @@ sync = function(ip, port, kred)
 		rpath = pas[1]
 		if get_shell.host_computer.File(lpath) != null then
 			res = get_shell.scp(lpath, "/root", sh)
-			print("  v kirim " + nm(lpath) + " -> /root : " + str(res))
+			print("  v pushed " + nm(lpath) + " -> /root : " + str(res))
 		else
-			print("  - " + nm(lpath) + " tidak ada di mesin ini")
+			print("  - " + nm(lpath) + " not on this machine")
 		end if
 	end for
 	print("")
-	print("  selesai. server punya salinan terbaru.")
+	print("  done. server has the latest copy.")
 end function
 
-// ---------------- deploy: masuk + unggah alat ----------
+// ---------------- deploy: connect + upload tools ----------
 deploy = function(ip, port, kred)
-	// kred: user@password
+	// cred: user@password
 	bg = kred.split("@")
 	if bg.len < 2 then
-		print("  format: user@password   misal root@12345")
+		print("  format: user@password   example root@12345")
 		return
 	end if
 	user = bg[0]
@@ -1064,24 +1064,24 @@ deploy = function(ip, port, kred)
 	print("")
 	print("<b>DEPLOY " + ip + ":" + str(port) + "</b>")
 	print("=" * 46)
-	print("  menghubungi " + user + "@" + ip + ":" + str(port) + " ...")
+	print("  connecting " + user + "@" + ip + ":" + str(port) + " ...")
 	sh = get_shell.connect_service(ip, port, user, pw, "ssh")
 	if typeof(sh) == "string" then
 		print("  x " + sh)
 		return
 	end if
 	if typeof(sh) != "shell" then
-		print("  x koneksi gagal (" + typeof(sh) + ")")
+		print("  x connection failed (" + typeof(sh) + ")")
 		return
 	end if
-	print("  v tersambung")
+	print("  v connected")
 
 	remote = sh.host_computer
 	tujuan = "/home/" + user
 	if user == "root" then tujuan = "/root"
 	if remote.File(tujuan) == null then tujuan = "/tmp"
 	if remote.File(tujuan) == null then
-		print("  x tidak ada folder tujuan yang bisa ditulis")
+		print("  x no writable destination folder")
 		return
 	end if
 
@@ -1091,11 +1091,11 @@ deploy = function(ip, port, kred)
 		dst = d[1]
 		asli = get_shell.host_computer.File(src)
 		if asli == null then
-			print("  - " + src + " tidak ada, dilewati")
+			print("  - " + src + " missing, skipped")
 			continue
 		end if
 		if remote.File(dst) == null then
-			print("  - " + dst + " tidak ada di target, dilewati")
+			print("  - " + dst + " missing on target, skipped")
 			continue
 		end if
 		hasil = get_shell.scp(src, dst, sh)
@@ -1106,69 +1106,69 @@ deploy = function(ip, port, kred)
 		end if
 	end for
 	print("")
-	print("  selesai. di target jalankan:")
+	print("  done. on the target run:")
 	print("    cd " + tujuan + " && chmod +x " + nm(program_path) + " && ./" + nm(program_path))
 end function
 
-// ---------------- sesi: bounce + baca dalam satu proses ----------------
-// objek hasil overflow hanya hidup selama script berjalan, jadi semua
-// eksplorasi dilakukan di sini tanpa menjalankan mine di mesin korban
+// ---------------- session: bounce + read in one process ----------------
+// overflow objects live only while the script runs, so all
+// exploration happens here without running mine on the victim
 sesi = function()
-	r = tanya("ip router> ")
+	r = tanya("router ip> ")
 	if r == null then return
 	if not is_valid_ip(r) then
-		print("IP tidak valid: " + r)
+		print("invalid IP: " + r)
 		return
 	end if
-	prt = user_input("port router [8080]> ")
+	prt = user_input("router port [8080]> ")
 	if prt == null or prt == "" then prt = "8080"
-	inj = tanya("lan ip target> ")
+	inj = tanya("target LAN ip> ")
 	if inj == null then return
 	bounce(r, val(prt), inj)
 	if BOUNCE_IP != inj or (BOUNCE_COMP == null and BOUNCE_FILE == null) then
-		print("  x tidak ada objek aktif, sesi ditutup")
+		print("  x no active object, session closed")
 		return
 	end if
 	print("")
-	print("  objek aktif: " + inj)
-	print("  ketik path kosong untuk keluar sesi")
+	print("  active object: " + inj)
+	print("  enter a blank path to end the session")
 	while true
-		pth = user_input("baca path> ")
+		pth = user_input("read path> ")
 		if pth == null or pth == "" then return
 		baca(inj, pth)
 	end while
 end function
 
-// ---------------- aksi ----------------
+// ---------------- actions ----------------
 action = function(cmd, arg)
 	if cmd == "recon" then
-		if arg == null then arg = tanya("ip target> ")
+		if arg == null then arg = tanya("target ip> ")
 		if arg == null then return
 		if not is_valid_ip(arg) then
-			print("IP tidak valid: " + arg)
+			print("invalid IP: " + arg)
 			return
 		end if
 		recon(arg)
 	else if cmd == "map" then
-		if arg == null then arg = tanya("ip router> ")
+		if arg == null then arg = tanya("router ip> ")
 		if arg == null then return
 		if not is_valid_ip(arg) then
-			print("IP tidak valid: " + arg)
+			print("invalid IP: " + arg)
 			return
 		end if
 		map(arg)
 	else if cmd == "pwn" then
-		if arg == null then arg = tanya("ip target> ")
+		if arg == null then arg = tanya("target ip> ")
 		if arg == null then return
 		if not is_valid_ip(arg) then
-			print("IP tidak valid: " + arg)
+			print("invalid IP: " + arg)
 			return
 		end if
 		t = dialog(arg)
 		if t != null then
 			print("")
-			print("  kombinasi tersimpan: port " + t.port + "  " + t.vuln + " @ " + t.area)
-			a = user_input("  tembak langsung tanpa scan? (y/n) ")
+			print("  saved combo: port " + t.port + "  " + t.vuln + " @ " + t.area)
+			a = user_input("  strike directly without scan? (y/n) ")
 			if a != null then
 				if lower(a) == "y" then
 					pwn(arg, val(t.port), t.area, t.vuln)
@@ -1176,16 +1176,16 @@ action = function(cmd, arg)
 				end if
 			end if
 		end if
-		// port hanya ditanya kalau router tidak bisa dibaca
+		// port is only asked if the router cannot be read
 		if get_router(arg) == null then
-			prt = tanya("bukan router, sebut port> ")
+			prt = tanya("not a router, enter port> ")
 			if prt == null then return
 			pwn(arg, val(prt), null, null)
 		else
 			pwn(arg, null, null, null)
 		end if
 	else if cmd == "sync" then
-		if arg == null then arg = tanya("ip server pusat> ")
+		if arg == null then arg = tanya("central server ip> ")
 		if arg == null then return
 		prt = 22
 		kr = null
@@ -1201,7 +1201,7 @@ action = function(cmd, arg)
 		if kr == null then return
 		sync(arg, prt, kr)
 	else if cmd == "deploy" then
-		if arg == null then arg = tanya("ip target> ")
+		if arg == null then arg = tanya("target ip> ")
 		if arg == null then return
 		ip = arg
 		prt = 22
@@ -1233,7 +1233,7 @@ action = function(cmd, arg)
 				i = i + 1
 			end while
 			if kr == null then
-				print("  isi: mine topo <ip> <user:pass> <peran> <catatan>")
+				print("  usage: mine topo <ip> <user:pass> <role> <note>")
 			else
 				topoTulis(arg, kr, per, cat)
 			end if
@@ -1241,25 +1241,25 @@ action = function(cmd, arg)
 	else if cmd == "sesi" then
 		sesi()
 	else if cmd == "bounce" then
-		if arg == null then arg = tanya("ip router> ")
+		if arg == null then arg = tanya("router ip> ")
 		if arg == null then return
 		if not is_valid_ip(arg) then
-			print("IP tidak valid: " + arg)
+			print("invalid IP: " + arg)
 			return
 		end if
 		prt = 8080
 		inj = null
 		if params.len > 2 then prt = val(params[2])
 		if params.len > 3 then inj = params[3]
-		if inj == null then inj = tanya("lan ip target> ")
+		if inj == null then inj = tanya("target LAN ip> ")
 		if inj == null then return
 		bounce(arg, prt, inj)
 	else if cmd == "logclean" then
-		if arg == null then arg = tanya("ip yang dihapus dari log> ")
+		if arg == null then arg = tanya("ip to remove from logs> ")
 		if arg == null then return
 		logclean(arg)
 	else if cmd == "baca" or cmd == "cat" then
-		if arg == null then arg = tanya("ip target> ")
+		if arg == null then arg = tanya("target ip> ")
 		if arg == null then return
 		ip = arg
 		pth = null
@@ -1276,7 +1276,7 @@ action = function(cmd, arg)
 		if arg == null then return
 		decipher(arg)
 	else
-		print("perintah tidak dikenal: " + cmd)
+		print("unknown command: " + cmd)
 	end if
 end function
 
@@ -1285,22 +1285,22 @@ menu = function()
 	while true
 		print("")
 		print("<b>+------------------------------------------+</b>")
-		print("<b>|  MINE - toolkit terminal                 |</b>")
+		print("<b>|  MINE - terminal toolkit                |</b>")
 		print("<b>+------------------------------------------+</b>")
 		print("  1) recon    port, banner, firewall, wifi")
-		print("  2) map      perangkat LAN + port terbuka")
-		print("  3) pwn      exploit + loot (auto pakai kombinasi tersimpan)")
-		print("  4) korban   daftar mesin yang sudah dikuasai")
-		print("  5) clean    prosedur bersihkan log")
+		print("  2) map      LAN devices + open ports")
+		print("  3) pwn      exploit + loot (auto saved combo)")
+		print("  4) korban   owned machines list")
+		print("  5) clean    log cleanup procedure")
 		print("  6) dec      decipher hash password")
-		print("  7) baca     baca file/folder di mesin yang sudah dikuasai")
-		print("  8) bounce   tembus router ke LAN IP di belakangnya")
-		print("  9) topo     daftar IP + password + peran")
-		print(" 10) sync     pusatkan DB ke server")
-		print(" 11) sesi     bounce + baca, objek tetap aktif")
-		print("  0) keluar")
+		print("  7) baca     read files/folders on owned machines")
+		print("  8) bounce   pivot through router to LAN IP behind it")
+		print("  9) topo     list IPs + passwords + roles")
+		print(" 10) sync     centralize DB on server")
+		print(" 11) sesi     bounce + read, object stays active")
+		print("  0) exit")
 		print("")
-		c = user_input("pilih> ")
+		c = user_input("choose> ")
 		if c == null then return
 		c = c.replace(" ", "")
 		if c == "0" or lower(c) == "q" or lower(c) == "exit" then return
@@ -1338,7 +1338,7 @@ menu = function()
 			action("sesi", null)
 			jeda()
 		else
-			print("pilihan tidak ada: " + c)
+			print("invalid choice: " + c)
 		end if
 	end while
 end function
@@ -1350,7 +1350,7 @@ else
 	cmd = lower(params[0])
 	arg = null
 	if params.len > 1 then arg = params[1]
-	// pwn boleh menerima port sebagai argumen kedua
+	// pwn may take a port as its second argument
 	if cmd == "pwn" and params.len > 2 then
 		pwn(params[1], val(params[2]), null, null)
 	else if cmd == "help" or cmd == "-h" or cmd == "--help" then
@@ -1358,13 +1358,13 @@ else
 		print("  mine recon <ip>")
 		print("  mine map <ip>")
 		print("  mine pwn <ip> [port]")
-		print("  mine sesi                         bounce + baca dalam satu proses")
-		print("  mine topo                         tampilkan IP + kredensial + peran")
-		print("  mine topo <ip> <user:pass> <peran> <catatan>   simpan entri")
-		print("  mine bounce <router> [port] <lan-ip>   exploit router -> mesin di LAN")
-		print("  mine sync <ip> [port] <user@pass>   pusatkan targets.db + topo.db")
-		print("  mine deploy <ip> [port] <user@pass>   masuk + unggah mine, lib & DB")
-		print("  mine logclean <ip> [path]   hapus baris log berisi IP (wajib root)")
+		print("  mine sesi                         bounce + read in one process")
+		print("  mine topo                         show IPs + credentials + roles")
+		print("  mine topo <ip> <user:pass> <role> <note>    save entry")
+		print("  mine bounce <router> [port] <lan-ip>   exploit router -> machine on LAN")
+		print("  mine sync <ip> [port] <user@pass>   centralize targets.db + topo.db")
+		print("  mine deploy <ip> [port] <user@pass>   connect + upload mine, libs & DB")
+		print("  mine logclean <ip> [path]   delete log lines containing IP (root required)")
 		print("  mine baca <ip> <path>")
 		print("  mine korban")
 		print("  mine clean")
