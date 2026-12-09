@@ -71,7 +71,7 @@ jeda = function()
 end function
 
 // ---------------- victim database ----------------
-// one-line format: ip;port;area;vuln
+// one-line format: ip;port;area;vuln;router (router empty for direct pwn)
 // note: DO NOT use '|' - split() in GreyScript is regex-based,
 // and '|' means an empty alternative, splitting every character
 // fixed path, independent of the working directory
@@ -91,7 +91,11 @@ bacaDB = function()
 		if l != "" then
 			t = l.split(";")
 			if t.len >= 4 then
-				out.push({"ip": t[0], "port": t[1], "area": t[2], "vuln": t[3]})
+				if t.len >= 5 then
+					out.push({"ip": t[0], "port": t[1], "area": t[2], "vuln": t[3], "router": t[4]})
+				else
+					out.push({"ip": t[0], "port": t[1], "area": t[2], "vuln": t[3]})
+				end if
 			end if
 		end if
 	end for
@@ -105,15 +109,15 @@ dialog = function(ip)
 	return null
 end function
 
-catat = function(ip, port, area, vuln)
+catat = function(ip, port, area, vuln, router)
 	sisa = []
 	for t in bacaDB()
 		if t.ip != ip then sisa.push(t)
 	end for
-	sisa.push({"ip": ip, "port": str(port), "area": area, "vuln": vuln})
+	sisa.push({"ip": ip, "port": str(port), "area": area, "vuln": vuln, "router": router})
 	baris = []
 	for t in sisa
-		baris.push(t.ip + ";" + t.port + ";" + t.area + ";" + t.vuln)
+		baris.push(t.ip + ";" + t.port + ";" + t.area + ";" + t.vuln + ";" + t.router)
 	end for
 	comp = get_shell.host_computer
 	target = dbPath()
@@ -346,7 +350,7 @@ end function
 
 // accept any overflow result type.
 // 5hell/net.5pk.src: file = read access, 1 = firewall opened, 0 = password changed
-terimaHasil = function(res, ip, port, area, vuln, crypto)
+terimaHasil = function(res, ip, port, area, vuln, crypto, router)
 	if res == null then return false
 	ty = typeof(res)
 	if ty == "shell" or ty == "computer" then
@@ -365,7 +369,7 @@ terimaHasil = function(res, ip, port, area, vuln, crypto)
 		print("  path: " + fmt(res.path))
 		globals.BOUNCE_FILE = res
 		globals.BOUNCE_IP = ip
-		catat(ip, port, area, vuln)
+		catat(ip, port, area, vuln, router)
 		if res.is_folder then
 			for d in res.get_folders()
 				print("  [dir] " + nm(d.path()))
@@ -461,7 +465,7 @@ selesai = function(res, ip, port, area, vuln, crypto)
 	comp = res
 	if ty == "shell" then comp = res.host_computer
 	loot(comp, crypto)
-	catat(ip, port, area, vuln)
+	catat(ip, port, area, vuln, "")
 	print("")
 	print("  next steps in the target terminal:")
 	print("    sudo -s   (use the root password from loot)")
@@ -516,7 +520,7 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 				return
 			end if
 			ty = typeof(res)
-			if not terimaHasil(res, ip, portArg, areaArg, vulnArg, crypto) then
+			if not terimaHasil(res, ip, portArg, areaArg, vulnArg, crypto, "") then
 				print("  x unusable result: " + ty + " " + fmt(res))
 			end if
 			return
@@ -613,7 +617,7 @@ pwn = function(ip, portArg, areaArg, vulnArg)
 							print("     ~ " + v + " -> computer (fallback already saved)")
 						end if
 					else if ty == "file" or ty == "number" then
-						if terimaHasil(res, ip, pnum, area, v, crypto) then return
+						if terimaHasil(res, ip, pnum, area, v, crypto, "") then return
 					else
 						print("     ~ " + v + " -> " + ty + " : " + fmt(res))
 						gagal.push(v)
@@ -702,7 +706,7 @@ bounce = function(ip, portArg, inject)
 					end if
 				end if
 				print("  <b>BOUNCE SUCCESS</b> " + v + " @ " + area + " => " + ty)
-				terimaHasil(res, inject, portArg, area, v, crypto)
+				terimaHasil(res, inject, portArg, area, v, crypto, ip)
 				// firewall-open is only a stepping stone, keep scanning for real access
 				if ty != "number" then return
 			end if
@@ -845,7 +849,11 @@ baca = function(ip, path)
 		print("  metaxploit.so missing")
 		return
 	end if
-	sess = meta.net_use(ip, val(t.port))
+	// bounced targets must be re-exploited through their router
+	router = ip
+	if t.router != null and t.router != "" then router = t.router
+	if router != ip then print("  bounce via router " + router)
+	sess = meta.net_use(router, val(t.port))
 	if sess == null then
 		print("  x net_use failed")
 		return
