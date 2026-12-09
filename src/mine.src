@@ -1125,6 +1125,10 @@ sesi = function()
 	inj = tanya("lan ip target> ")
 	if inj == null then return
 	bounce(r, val(prt), inj)
+	if BOUNCE_IP != inj or (BOUNCE_COMP == null and BOUNCE_FILE == null) then
+		print("  x tidak ada objek aktif, sesi ditutup")
+		return
+	end if
 	print("")
 	print("  objek aktif: " + inj)
 	print("  ketik path kosong untuk keluar sesi")
