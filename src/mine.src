@@ -690,6 +690,17 @@ bounce = function(ip, portArg, inject)
 			if res == null then continue
 			ty = typeof(res)
 			if ty == "computer" or ty == "shell" or ty == "file" or ty == "number" then
+				// a shell on the router is not the bounced target - keep scanning
+				if ty == "shell" or ty == "computer" then
+					h = res
+					if ty == "shell" then h = res.host_computer
+					lip = "-"
+					if h != null then lip = str(h.local_ip)
+					if lip != inject then
+						print("  skip " + ty + " @ " + area + " -> " + lip + " (not " + inject + ")")
+						continue
+					end if
+				end if
 				print("  <b>BOUNCE SUCCESS</b> " + v + " @ " + area + " => " + ty)
 				if terimaHasil(res, inject, portArg, area, v, crypto) then return
 			end if
